@@ -1,0 +1,16 @@
+# Secretos y claves: nunca al repositorio
+.env
+keys/
+*.key
+*.key.pem
+*.p12
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+*.db
+
+# Node
+node_modules/
+dist/

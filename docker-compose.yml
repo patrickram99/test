@@ -1,0 +1,42 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: certauthority
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-certauthority}
+      POSTGRES_DB: certauthority
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U certauthority"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg://certauthority:${POSTGRES_PASSWORD:-certauthority}@db:5432/certauthority
+      CA_KEY_PASSPHRASE: ${CA_KEY_PASSPHRASE:?Define CA_KEY_PASSPHRASE en el archivo .env}
+      KEYS_DIR: /data/keys
+      ALERT_DAYS: ${ALERT_DAYS:-30}
+      PUBLIC_BASE_URL: http://localhost:8080
+      CORS_ORIGINS: http://localhost:8080
+    volumes:
+      - keys:/data/keys
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8000:8000" # documentación interactiva en /docs
+
+  web:
+    build: ./frontend
+    depends_on:
+      - api
+    ports:
+      - "8080:80"
+
+volumes:
+  pgdata:
+  keys:
