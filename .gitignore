@@ -10,6 +10,9 @@ keys/
 __pycache__/
 .pytest_cache/
 *.db
+*.db-shm
+*.db-wal
+.local/
 
 # Node
 node_modules/

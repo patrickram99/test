@@ -20,6 +20,65 @@ docker compose up -d --build
 
 El primer paso dentro de la aplicación es crear la CA raíz en **Autoridad (CA)**. El recorrido completo para una demostración está en [`docs/demo.md`](docs/demo.md).
 
+## Windows: ejecución local sin PostgreSQL ni Docker
+
+Este modo usa SQLite para la demostración. Requiere Python 3.12 o superior y
+Node.js 22.12 o superior (o Node.js 24). Abre PowerShell en la raíz del clon.
+
+Instala las dependencias una sola vez:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt
+Push-Location frontend
+npm.cmd ci
+Pop-Location
+```
+
+Inicia la aplicación:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Iniciar-CertAuthority.ps1
+```
+
+- Aplicación: <http://localhost:5173>
+- API y Swagger: <http://localhost:8000/docs>
+
+El script crea `backend/.env` solo si no existe, con una contraseña aleatoria
+para cifrar las claves; aplica las migraciones y arranca ambos servicios en
+segundo plano, escuchando únicamente en esta computadora. Los puertos 5173 y
+8000 deben estar libres. Si ya tienes un `backend/.env`, se conserva su configuración.
+
+Para detenerlos:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Detener-CertAuthority.ps1
+```
+
+Los datos persisten en `backend/laboratorio.db`, las claves cifradas en
+`backend/keys/` y los registros de ejecución en `.local/`. Ninguno se sube a Git.
+Conserva el archivo `.env` junto con tus datos: perder su contraseña impide leer
+las claves privadas guardadas. Cada compañero crea su propia CA y sus propios
+certificados; clonar el código no copia los datos de otro laboratorio.
+
+El lockfile del frontend fija las dependencias y sus hashes. Sus descargas
+apuntan al espejo público `registry.npmmirror.com`, utilizado durante la
+instalación local por cortes de conexión con el registro oficial. No es
+necesario cambiar la configuración global de npm.
+
+Para comprobar la compilación:
+
+```powershell
+Push-Location frontend
+npm.cmd run build
+Pop-Location
+```
+
+Esta modalidad permite demostrar el flujo local; no sustituye la validación del
+despliegue con PostgreSQL. Los permisos POSIX de claves deben comprobarse en
+Linux. Siguen pendientes la validación de CRL vencidas, el error al emitir con
+una CA vencida y ciertas descargas con nombres Unicode detectados en la revisión.
+
 ## Stack
 
 | Capa | Tecnología |
