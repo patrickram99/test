@@ -74,10 +74,27 @@ npm.cmd run build
 Pop-Location
 ```
 
-Esta modalidad permite demostrar el flujo local; no sustituye la validación del
-despliegue con PostgreSQL. Los permisos POSIX de claves deben comprobarse en
-Linux. Siguen pendientes la validación de CRL vencidas, el error al emitir con
-una CA vencida y ciertas descargas con nombres Unicode detectados en la revisión.
+La entrega final se verificó con 37 pruebas en Windows/SQLite y las mismas 37
+en Linux/PostgreSQL. Se corrigieron CRL vencidas, emisión con CA vencida y
+descargas Unicode. Las claves utilizan DACL restringida en Windows y permisos
+0700/0600 en Linux. El modo local sigue siendo una alternativa al despliegue Docker.
+
+## Documentación de la entrega final
+
+- [Manual de Usuario (PDF)](output/pdf/Manual_Usuario_CertAuthority.pdf): instalación, operación completa y 18 capturas reales.
+- [Memoria Técnica Descriptiva (PDF)](output/pdf/Memoria_Tecnica_CertAuthority.pdf): arquitectura, diagramas, DER, diccionario de datos, implementación y pruebas.
+- Fuentes editables LaTeX: `docs/entrega/latex/`.
+- Evidencias de pruebas: `docs/entrega/evidencias/`.
+- Esquema PostgreSQL sin datos: `docs/entrega/esquema-postgresql.sql`.
+
+Para compilar de nuevo los PDF, instala Tectonic y ejecuta:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Compilar-Documentos.ps1
+```
+
+Si cambias el modelo, regenera primero el diccionario con
+`.\.venv\Scripts\python.exe scripts/generar_diccionario.py`.
 
 ## Stack
 
@@ -97,7 +114,7 @@ python -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m pytest
 ```
 
-Hay 31 pruebas que cubren los 12 requisitos funcionales. Por defecto usan SQLite; para ejecutarlas contra PostgreSQL, define `TEST_DATABASE_URL`.
+Hay 37 pruebas que cubren los 12 requisitos funcionales y las regresiones de la revisión. Por defecto usan SQLite; para ejecutarlas contra PostgreSQL, define `TEST_DATABASE_URL` apuntando únicamente a una base exclusiva de pruebas, cuyas tablas se borran y recrean.
 
 ## Estructura
 

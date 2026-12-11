@@ -1,0 +1,2 @@
+700 ca /data/keys
+600 ca /data/keys/ca.key.pem

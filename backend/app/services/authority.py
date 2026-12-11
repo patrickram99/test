@@ -62,6 +62,10 @@ def latest_crl(db: Session) -> RevocationList | None:
 
 def regenerate_crl(db: Session, ca_cert: x509.Certificate) -> RevocationList:
     """Emite una CRL nueva con todos los certificados revocados. No hace commit."""
+    # Serializa el numero de CRL incluso al revocar certificados diferentes.
+    db.scalars(select(CertificateAuthority).where(CertificateAuthority.id == 1).with_for_update()).one()
+    if not ca_cert.not_valid_before_utc <= pki.utcnow() < ca_cert.not_valid_after_utc:
+        raise HTTPException(409, "La CA no está vigente y no puede emitir una CRL")
     revoked = db.scalars(
         select(Certificate).where(Certificate.revoked_at.is_not(None)).order_by(Certificate.id)
     ).all()
@@ -82,6 +86,19 @@ def regenerate_crl(db: Session, ca_cert: x509.Certificate) -> RevocationList:
         revoked_count=len(revoked),
     )
     db.add(row)
+    return row
+
+
+def current_crl(db: Session) -> RevocationList | None:
+    """Renueva al consultar/publicar una lista caducada; conserva su historial."""
+    row = latest_crl(db)
+    if row is not None and row.next_update <= pki.utcnow():
+        _, root = require_ca(db)
+        db.scalars(select(CertificateAuthority).where(CertificateAuthority.id == 1).with_for_update()).one()
+        row = latest_crl(db)
+        if row.next_update <= pki.utcnow():
+            row = regenerate_crl(db, root)
+            db.commit()
     return row
 
 
@@ -180,6 +197,9 @@ def validate_certificate(db: Session, cert: x509.Certificate) -> dict:
             checks.append(
                 _check("revocation", "Revocación", False, "No hay una CRL válida para consultar")
             )
+        elif not crl.last_update_utc <= now < crl.next_update_utc:
+            checks.append(_check("revocation", "Revocación", False,
+                                 "La CRL no está vigente. Actualícela en Autoridad (CA) y vuelva a validar"))
         else:
             entry = crl.get_revoked_certificate_by_serial_number(cert.serial_number)
             if entry is not None:
@@ -192,8 +212,6 @@ def validate_certificate(db: Session, cert: x509.Certificate) -> dict:
                 checks.append(_check("revocation", "Revocación", False, detail))
             else:
                 detail = f"No figura en la CRL n.º {crl_row.crl_number}"
-                if crl_row.next_update < now:
-                    detail += " (atención: la CRL está desactualizada)"
                 checks.append(_check("revocation", "Revocación", True, detail))
     else:
         checks.append(

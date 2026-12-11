@@ -55,6 +55,12 @@ El estado de un certificado (vigente, por vencer, vencido, revocado) no se guard
 
 El esquema se crea con migraciones de Alembic (`backend/alembic/versions/`), que se aplican al arrancar el contenedor `api`.
 
+La Memoria Técnica de `output/pdf/` incluye el DER físico y el diccionario de
+todos los campos, generado desde los modelos. Solo existen dos relaciones FK:
+`certificates.csr_id` (nullable y único) y `document_signatures.certificate_id`
+(obligatorio). Las asociaciones con la raíz son criptográficas y lógicas; no
+hay una FK adicional que no figure en el esquema.
+
 ## Frontend
 
 ```

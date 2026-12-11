@@ -17,12 +17,12 @@ async def read_upload(file: UploadFile) -> bytes:
 
 
 def download(content: bytes, filename: str, media_type: str) -> Response:
-    safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in filename) or "archivo"
+    safe = "".join(c if c.isascii() and (c.isalnum() or c in "._-") else "_" for c in filename) or "archivo"
     return Response(
         content,
         media_type=media_type,
         headers={
-            "Content-Disposition": f"attachment; filename=\"{safe}\"; filename*=UTF-8''{quote(filename)}"
+            "Content-Disposition": f"attachment; filename=\"{safe}\"; filename*=UTF-8''{quote(filename, safe='')}"
         },
     )
 

@@ -68,6 +68,8 @@ async def sign_document(
     status = authority.status_of(cert)
     if status in ("revoked", "expired"):
         raise HTTPException(409, "El certificado está revocado o vencido y no puede firmar")
+    if not authority.validate_certificate(db, pki.load_certificate(cert.pem.encode()))["valid"]:
+        raise HTTPException(409, "El certificado o su cadena de confianza no son válidos; revise la CA y la CRL")
 
     data = await read_upload(file)
     digest = hashlib.sha256(data)
@@ -109,12 +111,16 @@ async def verify_document(
     data = await read_upload(file)
     try:
         envelope = json.loads(await read_upload(signature))
-        if not isinstance(envelope, dict) or envelope.get("format") != ENVELOPE_FORMAT:
+        if not isinstance(envelope, dict) or envelope.get("format") != ENVELOPE_FORMAT or envelope.get("version") != 1:
             raise ValueError
         signed_hash = bytes.fromhex(envelope["sha256"])
         raw_signature = base64.b64decode(envelope["signature"], validate=True)
         cert = pki.load_certificate(envelope["certificate"].encode())
         if len(signed_hash) != 32:
+            raise ValueError
+        public_key = cert.public_key()
+        actual_algorithm = "RSA-PSS-SHA256" if isinstance(public_key, pki.rsa.RSAPublicKey) else "ECDSA-SHA256"
+        if envelope.get("algorithm") != actual_algorithm:
             raise ValueError
     except (ValueError, KeyError, TypeError, AttributeError, binascii.Error) as exc:
         raise HTTPException(422, "El archivo de firma (.sig) no tiene un formato válido") from exc
@@ -173,7 +179,7 @@ async def verify_document(
         "checks": checks,
         "document_sha256": document_hash.hex(),
         "signed_sha256": signed_hash.hex(),
-        "algorithm": envelope.get("algorithm"),
+        "algorithm": actual_algorithm,
         "signed_at": envelope.get("signed_at"),
         "original_filename": envelope.get("filename"),
         "signer": cert_result["certificate"],

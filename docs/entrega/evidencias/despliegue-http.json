@@ -1,0 +1,104 @@
+[
+  {
+    "comprobacion": "Interfaz web",
+    "correcto": true,
+    "obtenido": 200,
+    "esperado": 200
+  },
+  {
+    "comprobacion": "Ruta SPA de certificados",
+    "correcto": true,
+    "obtenido": 200,
+    "esperado": 200
+  },
+  {
+    "comprobacion": "Proxy a la API",
+    "correcto": true,
+    "obtenido": "ok",
+    "esperado": "ok"
+  },
+  {
+    "comprobacion": "Raiz RSA 4096",
+    "correcto": true,
+    "obtenido": 4096,
+    "esperado": 4096
+  },
+  {
+    "comprobacion": "Clave publica exportada",
+    "correcto": true,
+    "obtenido": true,
+    "esperado": true
+  },
+  {
+    "comprobacion": "SAN de servidor",
+    "correcto": true,
+    "obtenido": true,
+    "esperado": true
+  },
+  {
+    "comprobacion": "Estado revocado",
+    "correcto": true,
+    "obtenido": "revoked",
+    "esperado": "revoked"
+  },
+  {
+    "comprobacion": "Alerta proxima a vencer",
+    "correcto": true,
+    "obtenido": true,
+    "esperado": true
+  },
+  {
+    "comprobacion": "Firma de CRL",
+    "correcto": true,
+    "obtenido": true,
+    "esperado": true
+  },
+  {
+    "comprobacion": "Serie revocada en CRL",
+    "correcto": true,
+    "obtenido": true,
+    "esperado": true
+  },
+  {
+    "comprobacion": "CRL vigente",
+    "correcto": true,
+    "obtenido": true,
+    "esperado": true
+  },
+  {
+    "comprobacion": "Exportacion DER",
+    "correcto": true,
+    "obtenido": true,
+    "esperado": true
+  },
+  {
+    "comprobacion": "Cadena exportada",
+    "correcto": true,
+    "obtenido": 2,
+    "esperado": 2
+  },
+  {
+    "comprobacion": "Validacion rechaza revocado",
+    "correcto": true,
+    "obtenido": false,
+    "esperado": false
+  },
+  {
+    "comprobacion": "Exportacion PKCS12",
+    "correcto": true,
+    "obtenido": 200,
+    "esperado": 200
+  },
+  {
+    "comprobacion": "Contenido PKCS12",
+    "correcto": true,
+    "obtenido": true,
+    "esperado": true
+  },
+  {
+    "comprobacion": "Firma tras revocacion",
+    "correcto": true,
+    "obtenido": "untrusted",
+    "esperado": "untrusted"
+  }
+]

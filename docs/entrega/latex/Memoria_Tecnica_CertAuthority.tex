@@ -1,0 +1,320 @@
+\def\tipodocumento{Memoria Técnica Descriptiva}
+\input{comun.tex}
+\begin{document}\portada
+\section{Objetivo, alcance y título del software}
+\subsection{Objetivo general}
+Desarrollar una plataforma operativa de autoridad certificadora de laboratorio que permita emitir, firmar, revocar y validar certificados X.509, y firmar y verificar documentos, para aplicar los conceptos de PKI y firma digital del Proyecto 8, nivel 2, del curso Ciberseguridad.
+\subsection{Objetivos específicos}
+\begin{itemize}
+\item Crear una raíz autofirmada y custodiar sus claves fuera de la base de datos.
+\item Gestionar solicitudes PKCS\#10 y certificados con perfiles de servidor y cliente.
+\item Mantener revocación, exportaciones y alertas de caducidad.
+\item Distinguir documentos íntegros, alterados y firmas inválidas o no confiables.
+\item Probar los requisitos en SQLite/Windows y PostgreSQL/Linux, y entregar una instalación reproducible y su documentación.
+\end{itemize}
+\subsection{Título y alcance}
+\textbf{CertAuthority: Autoridad Certificadora de Laboratorio y Gestor de Firmas Digitales.}
+El producto administra una sola raíz sin subordinadas; la cadena implementada es certificado final $\rightarrow$ raíz. El operador del laboratorio puede gestionar todas las funciones sin cuentas ni roles. Las firmas son separadas, en un formato JSON propio, y no pretenden ser firmas PAdES, CMS/PKCS\#7 ni firmas acreditadas legalmente.
+
+La entrega cubre los doce requisitos de la imagen y del archivo \texttt{instrucciones.md}. Las tecnologías de la consigna se presentan como sugeridas; aun así se verificó el despliegue con PostgreSQL 16. SQLite se conserva como alternativa local de demostración, sin sustituir esa comprobación.
+
+\clearpage\section{Tecnologías utilizadas}
+\begin{longtable}{p{3.2cm}p{3cm}p{8.5cm}}\toprule
+Capa & Tecnología & Responsabilidad\\\midrule\endhead
+Servidor & Python / FastAPI & API REST, validación de peticiones y documentación OpenAPI.\\
+Ejecución & Uvicorn & Servidor ASGI; escucha restringida a localhost en el anfitrión.\\
+Criptografía & cryptography & Generación RSA/ECDSA, certificados, CSR, CRL, firmas y serialización.\\
+Datos & SQLAlchemy 2 & Modelos, consultas, sesiones, transacciones y bloqueos.\\
+Migraciones & Alembic & Versionado del esquema y creación inicial 0001.\\
+Base de datos & PostgreSQL 16 & Persistencia del despliegue Docker.\\
+Alternativa & SQLite & Ejecución local y pruebas portables en un archivo.\\
+Controlador & psycopg 3 & Comunicación Python--PostgreSQL.\\
+Validación & Pydantic & Esquemas de entrada/salida y configuración desde entorno.\\
+Interfaz & React 19 / TypeScript & Pantallas, formularios y comprobación estática de tipos.\\
+Navegación & React Router & Rutas de los seis módulos.\\
+Datos de UI & TanStack Query & Consultas, caché e invalidación tras operaciones.\\
+Estilo & Tailwind CSS & Composición visual y adaptación a distintos tamaños.\\
+Compilación & Vite 7 & Desarrollo y empaquetado de archivos estáticos.\\
+Proxy & Nginx & Servicio de React compilado y reenvío de /api a FastAPI.\\
+Despliegue & Docker Compose & Orquestación de web, API y base con volúmenes persistentes.\\
+Pruebas & pytest / TestClient / httpx & Casos por requisito y regresiones.\\
+Documentos & LaTeX / Tectonic & Fuentes editables y compilación de ambos PDF.\\\bottomrule
+\end{longtable}
+Los paquetes JavaScript se fijan en \texttt{frontend/package-lock.json}. La revisión corrigió rangos no resolubles y comprobó la compilación. El lockfile utiliza descargas de un espejo público de npm con hashes de integridad. Las dependencias Python conservan sus rangos de compatibilidad; las versiones de la ejecución final se registran como evidencia para distinguirlas de futuras instalaciones.
+
+\clearpage\section{Requisitos funcionales y trazabilidad}
+La tabla relaciona cada requisito del enunciado con implementación y evidencia. Todos se comprobaron dentro del alcance académico descrito, sin interpretar estas pruebas como certificación de seguridad de producción.
+\begin{longtable}{p{1cm}p{5cm}p{4.1cm}p{4.5cm}}\toprule
+RF & Requisito & Implementación & Verificación\\\midrule\endhead
+01 & Generar claves y certificado raíz & ca/init; pki; keystore & Raíz autofirmada, RSA y almacenamiento cifrado con permisos.\\
+02 & Recibir CSR de usuarios & csr; esquemas Pydantic & CSR externo, prueba de posesión, entradas inválidas y claves débiles.\\
+03 & Emitir certificados servidor/cliente & csr/approve; issue\_certificate & Perfiles TLS y cliente; RSA/ECDSA; aprobación única.\\
+04 & Sujeto, emisor, vigencia y SAN & Constructores X.509 & Comparación de campos, DNS, IP, correo y usos extendidos.\\
+05 & Listado con estado y vencimiento & certificates; status\_of & Estados vigente, por vencer, vencido y revocado.\\
+06 & Revocar y mantener CRL actualizada & revoke; regenerate\_crl; current\_crl & CRL firmada, motivo, incremento y renovación al publicar una caducada.\\
+07 & Validar firma, vigencia y cadena & validate\_certificate & Certificado correcto, revocado, vencido, otra CA y CRL vencida.\\
+08 & Firmar documento con clave privada & documents/sign & RSA-PSS y ECDSA; rechazo de servidor, sin clave o revocado.\\
+09 & Verificar validez e integridad & documents/verify & Veredicto válido y no confiable; autenticidad e integridad separadas.\\
+10 & Detectar alteración posterior & Comparación SHA-256 & Documento modificado y manipulación del resumen/firma.\\
+11 & Exportar formatos estándar & download; public-key; pkcs12 & PEM, DER, cadena, PKCS\#12; nombres Unicode.\\
+12 & Alertar próximos vencimientos & alerts; stats; Panel & Umbral, exclusión de revocados y orden por vencimiento.\\\bottomrule
+\end{longtable}
+La suite original tiene 31 casos; la entrega agrega 6 regresiones, para un total de 37. El Manual de Usuario aporta capturas reales de la ejecución de los flujos principales.
+
+\section{Arquitectura y componentes}
+\begin{figure}[H]\centering
+\begin{tikzpicture}[node distance=0.7cm]
+\node[box] (browser) {Navegador\\React / TypeScript};
+\node[box,below=of browser] (web) {Nginx\\archivos estáticos + /api};
+\node[box,below=of web] (api) {FastAPI / Uvicorn\\routers + esquemas};
+\node[box,below left=0.8cm and 0.3cm of api] (pki) {Servicios PKI\\cryptography};
+\node[box,below right=0.8cm and 0.3cm of api] (db) {SQLAlchemy / Alembic\\PostgreSQL 16};
+\node[box,below=of pki] (keys) {Volumen keys\\PKCS\#8 cifrado};
+\draw[arr] (browser)--(web);\draw[arr] (web)--node[right,font=\small]{HTTP / JSON}(api);
+\draw[arr] (api)--(pki);\draw[arr] (api)--(db);\draw[arr] (pki)--(keys);
+\end{tikzpicture}
+\caption{Diagrama de componentes del despliegue Docker.}\end{figure}
+\texttt{web} sirve React y reenvía las rutas \texttt{/api/}. La API valida las entradas y ejecuta la lógica. PostgreSQL guarda metadatos, certificados públicos, CRL y firmas. Solo el contenedor API monta el volumen de claves. En modo local Vite sustituye a Nginx y SQLite a PostgreSQL.
+
+\clearpage\section{Diseño de módulos y clases}
+\subsection{Separación de responsabilidades}
+\texttt{pki.py} contiene operaciones criptográficas sin HTTP ni base de datos. \texttt{authority.py} coordina estado, CRL y validación mediante sesiones SQLAlchemy. \texttt{keystore.py} administra la custodia de claves. Los routers convierten errores de negocio en respuestas HTTP y serializan resultados mediante los esquemas de \texttt{schemas.py}.
+\begin{figure}[H]\centering
+\resizebox{\linewidth}{!}{\begin{tikzpicture}[node distance=1cm]
+\node[box,text width=4.3cm] (ca) {\textbf{CertificateAuthority}\\id, subject, serial, pem\\not\_before, not\_after};
+\node[box,text width=4.3cm,right=1cm of ca] (csr) {\textbf{CSRRequest}\\id, pem, subject, san\\status, key\_id};
+\node[box,text width=4.3cm,below=1cm of csr] (cert) {\textbf{Certificate}\\id, serial, pem, csr\_id\\key\_id, revoked\_at};
+\node[box,text width=4.3cm,below=1cm of ca] (crl) {\textbf{RevocationList}\\crl\_number, pem\\this\_update, next\_update};
+\node[box,text width=4.3cm,below=1cm of cert] (sig) {\textbf{DocumentSignature}\\certificate\_id, sha256\\signature\_b64, signed\_at};
+\draw[arr] (csr)--node[right]{certificate}(cert);
+\draw[arr] (sig)--node[right]{certificate}(cert);
+\draw[dashed,arr] (ca)--node[left,font=\small]{firma lógica}(crl);
+\draw[dashed,arr] (ca)--(cert);
+\end{tikzpicture}}
+\caption{Clases ORM reales y asociaciones principales; líneas discontinuas son vínculos lógicos.}\end{figure}
+Las clases modelan registros, no usuarios autenticados. \texttt{UTCDateTime} normaliza fechas a UTC y recupera la zona horaria cuando SQLite la omite. Los estados de certificados no se almacenan: se calculan a partir de sus fechas y su revocación.
+
+\section{Flujos de funcionamiento}
+\subsection{Emisión de un certificado}
+\begin{figure}[H]\centering
+\begin{tikzpicture}[node distance=0.55cm,box/.append style={text width=8cm}]
+\node[box] (a) {Recibir CSR externo o generar clave + CSR};
+\node[box,below=of a] (b) {Validar estructura, firma de posesión y tamaño de clave};
+\node[box,below=of b] (c) {Registrar solicitud pendiente};
+\node[box,below=of c] (d) {Operador revisa identidad, SAN, tipo y vigencia};
+\node[box,below=of d] (e) {Rechazo: guardar motivo; aprobación: bloquear fila y comprobar CA vigente};
+\node[box,below=of e] (f) {Firmar X.509 con clave de CA; guardar certificado y decisión en una transacción};
+\draw[arr] (a)--(b);\draw[arr] (b)--(c);\draw[arr] (c)--(d);\draw[arr] (d)--(e);\draw[arr] (e)--(f);
+\end{tikzpicture}\caption{Flujo de recepción y emisión.}\end{figure}
+Un CSR firmado demuestra posesión de su clave, no una identidad real. Esa revisión corresponde al operador. Los campos solicitados no convierten al certificado en una CA: la emisión fija \texttt{BasicConstraints(ca=False)} y los usos admitidos.
+
+\subsection{Firma y verificación de documentos}
+\begin{figure}[H]\centering
+\resizebox{\linewidth}{!}{\begin{tikzpicture}[node distance=0.65cm]
+\node[box,text width=4.3cm] (input) {Documento + certificado cliente\\clave custodiada y confianza válida};
+\node[box,text width=4.3cm,below=of input] (hash) {Calcular SHA-256\\firmar resumen con clave privada};
+\node[box,text width=4.3cm,below=of hash] (sig) {Guardar firma y entregar .sig\\documento original sin cambios};
+\node[box,text width=5.3cm,right=1.4cm of input] (verify) {Documento + .sig\\validar formato y comprobar firma};
+\node[box,text width=5.3cm,below=of verify] (compare) {Comparar hash real con el firmado\\validar certificado y CRL actual};
+\node[box,text width=5.3cm,below=of compare] (result) {Válido / alterado / firma inválida / firmante no confiable};
+\draw[arr] (input)--(hash);\draw[arr] (hash)--(sig);\draw[arr] (sig.east)--++(0.4,0)|-(verify.west);
+\draw[arr] (verify)--(compare);\draw[arr] (compare)--(result);
+\end{tikzpicture}}
+\caption{Flujo de firma separada y clasificación de resultados.}\end{figure}
+Se verifica la firma sobre el hash declarado en el sobre. Solo si es auténtica, comparar dicho hash con el documento permite afirmar que el contenido cambió. Si un atacante sustituye también el hash, la firma deja de verificar. La confianza del certificado se evalúa por separado y en el momento actual.
+
+\subsection{Revocación y renovación de CRL}
+Al revocar se bloquea el certificado, se registra fecha y motivo y se genera una CRL firmada en la misma transacción. El bloqueo de la fila única de CA serializa la numeración de CRL para revocaciones de certificados distintos en PostgreSQL. Consultar o descargar una CRL caducada la renueva bajo ese bloqueo, siempre que la raíz esté vigente. La validación de certificados falla de forma cerrada ante una CRL fuera de vigencia: no afirma confianza con información caducada.
+
+\subsection{Diagrama de secuencia de firma}
+\begin{figure}[H]\centering
+\resizebox{\linewidth}{!}{\begin{tikzpicture}
+\foreach \x/\name in {0/Operador,3/React,6/FastAPI,9/Almacen,12/PostgreSQL} {
+\node[draw,fill=gris,minimum width=2.4cm,minimum height=0.7cm] at (\x,0) {\name};
+\draw[dashed] (\x,-0.4)--(\x,-6.5);}
+\draw[arr] (0,-1)--node[above,font=\small]{archivo y certificado}(3,-1);
+\draw[arr] (3,-1.8)--node[above,font=\small]{POST /documents/sign}(6,-1.8);
+\draw[arr] (6,-2.6)--node[above,font=\small]{leer certificado, CA y CRL}(12,-2.6);
+\draw[arr] (12,-3.2)--(6,-3.2);
+\draw[arr] (6,-3.8)--node[above,font=\small]{cargar clave cifrada}(9,-3.8);
+\draw[arr] (9,-4.4)--(6,-4.4);
+\draw[arr] (6,-5)--node[above,font=\small]{guardar hash y firma}(12,-5);
+\draw[arr] (6,-5.7)--node[above,font=\small]{201 + identificador}(3,-5.7);
+\draw[arr] (3,-6.3)--node[above,font=\small]{descargar .sig}(0,-6.3);
+\end{tikzpicture}}
+\caption{Secuencia simplificada de firma de documentos; Almacén representa archivos PKCS\#8.}\end{figure}
+La API comprueba primero el estado del certificado y su cadena. El almacén descifra la clave solo para realizar la operación en memoria; no la envía al navegador. La base recibe el resumen y la firma, y la respuesta permite descargar el sobre separado. El archivo original permanece en poder del usuario. Una respuesta exitosa no implica un sello de tiempo ni una atribución legal del acto.
+
+\clearpage\section{Modelo de base de datos}
+\subsection{Diagrama entidad-relación físico}
+\begin{figure}[H]\centering
+\resizebox{\linewidth}{!}{\begin{tikzpicture}[node distance=1cm]
+\node[box,text width=5cm] (csr) {\textbf{csr\_requests}\\PK id\\pem, subject, san, cert\_type\\status, key\_id, decided\_at};
+\node[box,text width=5cm,right=1.8cm of csr] (cert) {\textbf{certificates}\\PK id; UQ serial\\FK / UQ csr\_id (nullable)\\pem, key\_id, revoked\_at};
+\node[box,text width=5cm,below=1.4cm of cert] (sig) {\textbf{document\_signatures}\\PK id; FK certificate\_id\\filename, sha256, algorithm\\signature\_b64, signed\_at};
+\node[box,text width=5cm,below=1.4cm of csr] (root) {\textbf{certificate\_authority}\\PK id (aplicación: 1)\\subject, serial, pem\\not\_before, not\_after};
+\node[box,text width=5cm,below=1.4cm of root] (crl) {\textbf{revocation\_lists}\\PK id; UQ crl\_number\\pem, this\_update, next\_update\\revoked\_count};
+\draw[thick,draw=azul] (csr.east)--node[above,font=\small]{0..1 \qquad 0..1}(cert.west);
+\draw[thick,draw=azul] (cert.south)--node[right,font=\small]{1 \quad : \quad 0..N}(sig.north);
+\draw[dashed,arr] (root.east)--node[above,sloped,font=\small]{firma}(cert.south west);
+\draw[dashed,arr] (root.south)--node[right,font=\small]{firma; sin FK}(crl.north);
+\end{tikzpicture}}
+\caption{DER: las líneas continuas son relaciones físicas y las discontinuas, vínculos criptográficos lógicos.}\end{figure}
+\subsection{Cardinalidades e integridad}
+\begin{itemize}
+\item Cada CSR puede producir cero o un certificado. \texttt{certificates.csr\_id} es FK, único y nullable; físicamente un certificado puede tener cero o un CSR asociado, aunque la emisión normal siempre lo asigna.
+\item Cada firma referencia exactamente un certificado. Un certificado puede aparecer en cero o muchas firmas.
+\item CA y CRL no tienen FK entre sí ni con certificados: la aplicación opera una raíz fija y comprueba las firmas criptográficas. El diagrama no inventa relaciones físicas inexistentes.
+\item Las series de certificado y los números de CRL son únicos. La base conserva historial de revocación y no elimina documentos firmados porque no almacena su contenido completo.
+\end{itemize}
+El esquema se crea con \texttt{backend/alembic/versions/0001\_esquema\_inicial.py}. Se entrega una exportación estructural sin datos en \texttt{docs/entrega/esquema-postgresql.sql}.
+
+\clearpage\input{diccionario.tex}
+
+\clearpage\section{Implementación y decisiones criptográficas}
+\subsection{Parámetros y formatos}
+\begin{tabularx}{\linewidth}{lY}\toprule
+Operación & Configuración\\\midrule
+Raíz & RSA 4096 por defecto; certificado autofirmado con SHA-256.\\
+Claves de titulares & RSA 2048/4096 o ECDSA P-256 en generación interna. CSR externos: RSA al menos 2048 o ECDSA al menos 256 bits.\\
+Certificados y CRL & Firma de raíz RSA PKCS\#1 v1.5 con SHA-256.\\
+Documentos & SHA-256; RSA-PSS con MGF1 SHA-256 y sal de 32 bytes, o ECDSA con SHA-256 preprocesado.\\
+Series & Aleatorias mediante x509.random\_serial\_number.\\
+Custodia & PEM PKCS\#8 cifrado mediante BestAvailableEncryption y passphrase de entorno.\\
+Exportación & PEM/DER, cadena PEM, SubjectPublicKeyInfo y PKCS\#12 protegido.\\\bottomrule
+\end{tabularx}
+No se reutiliza el esquema RSA-PSS de documentos para firmar los certificados: son usos diferentes de la biblioteca. La raíz fija \texttt{path\_length=0}, permite firmar certificados y CRL, y no permite subordinadas. Los certificados finales tienen \texttt{ca=False}, identificadores de clave y punto de distribución CRL.
+
+\subsection{Custodia en Linux y Windows}
+En Linux, el almacén aplica \texttt{0700} al directorio y \texttt{0600} a cada archivo. El contenedor API ejecuta un usuario sin privilegios con UID 10001. En Windows se configura una DACL mediante \texttt{icacls}: se retira herencia y se concede control al SID del usuario actual y a SYSTEM. No se trata de simular bits POSIX mediante \texttt{chmod}. La suite comprueba el mecanismo correspondiente a cada plataforma y el encabezado PEM cifrado.
+
+Los identificadores se restringen a caracteres alfanuméricos en minúscula y longitud acotada, evitando recorridos de rutas. La creación utiliza \texttt{O\_EXCL} para no sobrescribir accidentalmente claves. La inicialización de una nueva raíz solo puede reemplazar una clave huérfana cuando aún no hay registro de CA; no hay exportación de la clave raíz por la API.
+
+\subsection{Fragmentos relevantes}
+El tratamiento de una raíz fuera de vigencia evita construir un certificado con fechas invertidas:
+\begin{lstlisting}[language=Python]
+current_time = utcnow()
+if not ca_cert.not_valid_before_utc <= current_time < ca_cert.not_valid_after_utc:
+    raise PKIError("La CA no esta vigente")
+not_after = min(now + timedelta(days=validity_days),
+                ca_cert.not_valid_after_utc)
+\end{lstlisting}
+El fragmento reproduce la condición del código y abrevia el mensaje para facilitar su lectura. El router transforma \texttt{PKIError} en HTTP 422.
+
+La distinción entre autenticidad de firma e integridad del archivo es explícita:
+\begin{lstlisting}[language=Python]
+signature_ok = pki.verify_digest(cert.public_key(),
+                                 raw_signature, signed_hash)
+integrity_ok = signature_ok and document_hash == signed_hash
+cert_result = authority.validate_certificate(db, cert)
+\end{lstlisting}
+Las descargas generan un nombre ASCII de compatibilidad y preservan el original en \texttt{filename*=UTF-8}. Esto evita errores al descargar nombres Unicode sin eliminar el soporte de caracteres internacionales.
+
+\subsection{Formato de firma separada}
+El sobre JSON versión 1 contiene \texttt{format}, \texttt{version}, \texttt{filename}, \texttt{sha256}, \texttt{algorithm}, \texttt{signature}, \texttt{signed\_at} y \texttt{certificate}. Se firma el resumen, no todo el sobre. La versión y el algoritmo se validan; el algoritmo mostrado se deriva de la clave. El nombre y la fecha declarada no están autenticados: la interfaz identifica esta última como ``sin sello de tiempo''. Cambiar el certificado por uno de otra clave impide verificar la firma.
+
+\section{API y manejo de errores}
+\begin{longtable}{p{2.2cm}p{6cm}p{6.3cm}}\toprule
+Método & Ruta (prefijo /api) & Función\\\midrule\endhead
+GET & /health; /stats; /alerts & Salud, resumen y alertas.\\
+GET/POST & /ca; /ca/init & Consultar o crear raíz.\\
+GET & /ca/certificate; /ca/public-key & Exportar material público de raíz.\\
+GET/POST & /csr; /csr/generate & Listar, recibir o generar solicitudes.\\
+POST & /csr/\{id\}/approve; /reject & Decidir solicitud pendiente.\\
+GET & /certificates; /certificates/\{id\} & Consultar certificados y detalle.\\
+POST & /certificates/\{id\}/revoke & Revocar y publicar una nueva CRL.\\
+GET/POST & /certificates/\{id\}/download; /pkcs12 & Exportar certificado o paquete privado.\\
+GET/POST & /crl; /crl/download; /crl/regenerate & Consultar, publicar o renovar la CRL.\\
+POST & /validate & Validar certificado PEM/DER.\\
+POST & /documents/sign; /documents/verify & Firmar y verificar documentos multipart.\\
+GET & /documents/signatures; /\{id\}/download & Historial y descarga de firmas.\\\bottomrule
+\end{longtable}
+La API incluye OpenAPI y Swagger. HTTP 201 indica creación, 404 un identificador inexistente, 409 un conflicto de estado, 413 un archivo demasiado grande y 422 entrada o contenido criptográfico inválido. No se muestra un error 500 para la emisión con una raíz vencida ni para una descarga con nombre Unicode en los casos corregidos.
+
+\clearpage\section{Interfaz de usuario y evidencia visual}
+Las pantallas mantienen un menú persistente. Las operaciones utilizan TanStack Query e invalidan los datos tras las mutaciones, para actualizar listas y contadores. Los formularios presentan errores devueltos por la API sin obligar al usuario a interpretar trazas de Python.
+\captura{16-panel-alertas.jpg}{Panel de seguimiento y alerta de vencimiento.}
+\captura{04-aprobar-csr.jpg}{Interfaz de revisión y emisión de solicitudes.}
+\captura{09-validar-vigente.jpg}{Validación detallada de un certificado.}
+\captura{12-documento-alterado.jpg}{Detección visual de un archivo modificado.}
+El Manual de Usuario desarrolla cada pantalla y sus alternativas, incluidas recepción de CSR externos, exportación, firmas válidas e inválidas, revocación y solución de problemas. Las capturas son de datos de laboratorio preparados para la entrega y no contienen claves privadas ni contraseñas.
+
+\clearpage\section{Pruebas y resultados de la entrega}
+\subsection{Entornos verificados}
+\begin{tabularx}{\linewidth}{lYY}\toprule
+Entorno & Configuración & Resultado\\\midrule
+Windows / SQLite & Python 3.14; entorno .venv; archivos temporales y DACL & 37 pruebas aprobadas.\\
+Linux / PostgreSQL & Python 3.12; contenedor API sin privilegios; PostgreSQL 16; base de pruebas separada & 37 pruebas aprobadas.\\
+Frontend Docker & Node.js 22; TypeScript y Vite; Nginx & Compilación completada y rutas verificadas desde el navegador.\\
+Recorrido UI & CA, CSR, emisión, validación, firma, alteración y revocación & Capturas de 18 estados de la aplicación.\\\bottomrule
+\end{tabularx}
+La suite genera una advertencia de deprecación de la integración TestClient/httpx; no causa fallos. Los XML JUnit de ambos entornos se entregan en \texttt{docs/entrega/evidencias/}. Para PostgreSQL se usó \texttt{certauthority\_test}, separada de los datos de demostración; la suite borra y recrea tablas en la base indicada y no debe apuntarse a una base de uso real.
+
+\subsection{Regresiones corregidas}
+\begin{enumerate}
+\item \textbf{CRL vencida:} anteriormente se mostraba válido con una advertencia. Ahora la validación falla y la publicación renueva la lista.
+\item \textbf{Descargas Unicode:} los encabezados HTTP ya no conservan caracteres incompatibles en el nombre ASCII de respaldo.
+\item \textbf{CA vencida:} la emisión se rechaza con HTTP 422 y un mensaje de negocio.
+\item \textbf{Permisos Windows:} se sustituyó la suposición POSIX por protección DACL comprobada en esa plataforma.
+\item \textbf{Firmas con confianza inválida:} se impide firmar si la validación de certificado/cadena/CRL no es satisfactoria.
+\item \textbf{Sobre de firma:} se rechazan versiones o algoritmos declarados incompatibles. El límite de carga también se verifica.
+\end{enumerate}
+
+\subsection{Cómo repetir las pruebas}
+En PowerShell, desde la raíz:
+\begin{lstlisting}
+Push-Location backend
+..\.venv\Scripts\python.exe -m pytest -q
+Pop-Location
+Push-Location frontend
+npm.cmd run build
+Pop-Location
+\end{lstlisting}
+Para PostgreSQL establezca \texttt{TEST\_DATABASE\_URL} con la URL de una base exclusiva de pruebas. La evidencia Linux se obtuvo montando el backend en un contenedor de pruebas conectado a la red de Compose, con \texttt{PYTHONPATH} apuntando a la aplicación y a las dependencias de pytest. No se publicó PostgreSQL fuera de localhost.
+
+\subsection{Verificación de persistencia}
+La prueba funcional registra certificados y firmas, reinicia la API y contrasta el resumen y la confianza de los registros. PostgreSQL y las claves se conservan en volúmenes separados del ciclo de vida del contenedor. El laboratorio de capturas utiliza puertos 8080 y 8001 para coexistir con la instancia local de la estudiante; el Compose entregado mantiene 8080 y 8000 como puertos normales.
+
+\section{Despliegue, configuración y mantenimiento}
+El archivo \texttt{docker-compose.yml} define \texttt{db}, \texttt{api} y \texttt{web}. La API espera a que la base esté saludable y ejecuta \texttt{alembic upgrade head} antes de Uvicorn. Los puertos del anfitrión se vinculan a 127.0.0.1. El servicio de base no se expone en el Compose normal.
+\begin{longtable}{p{4.8cm}p{9.9cm}}\toprule
+Variable & Función\\\midrule\endhead
+DATABASE\_URL & Selecciona PostgreSQL o SQLite.\\
+CA\_KEY\_PASSPHRASE & Contraseña obligatoria para las claves; nunca se registra en Git.\\
+KEYS\_DIR & Directorio de archivos cifrados.\\
+CA\_KEY\_SIZE & Tamaño RSA de la raíz; 4096 por defecto.\\
+ALERT\_DAYS & Umbral de alerta, 30 días inicialmente.\\
+CRL\_VALIDITY\_DAYS & Vigencia de CRL, 7 días inicialmente.\\
+PUBLIC\_BASE\_URL & URL que se graba como punto de distribución de CRL.\\
+CORS\_ORIGINS & Orígenes de navegador permitidos.\\
+MAX\_UPLOAD\_MB & Límite de archivo, 20 MB inicialmente.\\
+POSTGRES\_PASSWORD & Secreto del usuario de la base en Compose.\\\bottomrule
+\end{longtable}
+La URL pública debe definirse antes de emitir, porque queda incorporada en los certificados. Las copias de respaldo deben conservar conjuntamente base, volumen de claves y passphrase. El Manual describe la detención y el respaldo; \texttt{down -v} es una eliminación, no una parada normal.
+
+\section{Limitaciones y consideraciones de seguridad}
+\begin{itemize}
+\item Sin autenticación ni roles: cualquier proceso o persona que alcance la API puede operar el laboratorio. No es una CA pública de producción.
+\item Sin HSM: el archivo cifrado y la passphrase, si se comprometen juntos, permiten utilizar la clave.
+\item Sin sello de tiempo confiable: no hay prueba de vigencia histórica de una firma ni autenticación de fecha declarada.
+\item Custodia de claves de clientes por el operador: no se garantiza no repudio personal.
+\item Sin OCSP ni CA intermedias. La comprobación de cadena está limitada al modelo raíz--certificado del enunciado.
+\item Sin HTTPS propio en el entorno local. Publicar el sistema requeriría diseñar autenticación, TLS, gestión de secretos, auditoría y operación segura.
+\item Las pruebas verifican funcionalidad y regresiones concretas; no sustituyen análisis de penetración, carga ni certificación de cumplimiento normativo.
+\end{itemize}
+
+\section{Conclusiones}
+La entrega implementa y verifica los doce requisitos dentro de una CA de laboratorio. La separación de criptografía, custodia, API y persistencia facilita la comprobación. La evidencia en Windows/SQLite y Linux/PostgreSQL elimina la dependencia de un solo entorno y confirma la protección de claves conforme a cada plataforma.
+
+El sistema demuestra que firma, integridad y confianza son conceptos distintos: una modificación del contenido se detecta por el resumen, una manipulación de la firma impide autenticarlo y una revocación retira confianza sin borrar el historial. Los manuales, fuentes LaTeX, diagramas, diccionario y resultados de pruebas acompañan al código para reproducir y revisar la entrega.
+
+\section{Referencias técnicas}
+\begin{enumerate}
+\item Enunciado del Proyecto 8 y ejemplos de Manual de Usuario y MTD proporcionados por el docente. Se utilizaron como referencia de estructura, no como evidencia del funcionamiento de CertAuthority.
+\item Código y documentación de CertAuthority: \url{https://github.com/patrickram99/test}.
+\item RFC 5280: perfiles de certificados y CRL X.509. \url{https://www.rfc-editor.org/rfc/rfc5280}.
+\item RFC 2986: solicitudes de certificación PKCS\#10. \url{https://www.rfc-editor.org/rfc/rfc2986}.
+\item Documentación de cryptography: \url{https://cryptography.io/}.
+\item FastAPI: \url{https://fastapi.tiangolo.com/}; SQLAlchemy: \url{https://docs.sqlalchemy.org/}; PostgreSQL: \url{https://www.postgresql.org/docs/}.
+\end{enumerate}
+\end{document}

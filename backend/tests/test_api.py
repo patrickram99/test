@@ -3,6 +3,7 @@
 import json
 import os
 import stat
+import subprocess
 from datetime import timedelta
 from pathlib import Path
 
@@ -58,8 +59,15 @@ def test_ca_cannot_be_initialized_twice(client, ca):
 
 def test_ca_key_is_encrypted_with_restricted_permissions(client, ca):
     key_path = Path(os.environ["KEYS_DIR"]) / "ca.key.pem"
-    assert stat.S_IMODE(key_path.stat().st_mode) == 0o600
-    assert stat.S_IMODE(key_path.parent.stat().st_mode) == 0o700
+    if os.name == "nt":
+        # Windows utiliza DACL, no los bits POSIX devueltos por stat.
+        for path in (key_path, key_path.parent):
+            acl = subprocess.run(["icacls", str(path)], capture_output=True, text=True, check=True).stdout
+            assert "(I)" not in acl
+            assert "(F)" in acl
+    else:
+        assert stat.S_IMODE(key_path.stat().st_mode) == 0o600
+        assert stat.S_IMODE(key_path.parent.stat().st_mode) == 0o700
     assert b"ENCRYPTED PRIVATE KEY" in key_path.read_bytes()
 
 

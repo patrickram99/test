@@ -1,0 +1,31 @@
+{
+  "correcto": true,
+  "despues": {
+    "ca_initialized": true,
+    "certificates": {
+      "valid": 1,
+      "expiring": 1,
+      "expired": 0,
+      "revoked": 1,
+      "total": 3
+    },
+    "pending_csr": 0,
+    "signatures": 2,
+    "crl_number": 2,
+    "alert_days": 30
+  },
+  "antes": {
+    "ca_initialized": true,
+    "certificates": {
+      "valid": 1,
+      "expiring": 1,
+      "expired": 0,
+      "revoked": 1,
+      "total": 3
+    },
+    "pending_csr": 0,
+    "signatures": 2,
+    "crl_number": 2,
+    "alert_days": 30
+  }
+}

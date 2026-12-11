@@ -13,6 +13,12 @@ __pycache__/
 *.db-shm
 *.db-wal
 .local/
+tmp/
+*.aux
+*.log
+*.toc
+*.out
+*.synctex.gz
 
 # Node
 node_modules/

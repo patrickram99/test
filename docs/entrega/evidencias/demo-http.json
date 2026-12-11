@@ -1,0 +1,17 @@
+[
+  {
+    "caso": "original",
+    "esperado": "valid",
+    "obtenido": "valid"
+  },
+  {
+    "caso": "alterado",
+    "esperado": "altered",
+    "obtenido": "altered"
+  },
+  {
+    "caso": "firma-manipulada",
+    "esperado": "invalid_signature",
+    "obtenido": "invalid_signature"
+  }
+]

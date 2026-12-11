@@ -9,6 +9,10 @@ El enunciado pide "archivos protegidos con permisos restringidos". La plataforma
 | Permisos | Directorio de claves `0700`, cada archivo `0600`, propiedad de un usuario sin privilegios |
 | Cifrado | Cada clave se guarda en PEM PKCS#8 cifrado con la passphrase `CA_KEY_PASSPHRASE` |
 
+En Windows se utiliza una DACL en lugar de bits POSIX: `icacls` retira la
+herencia y permite al SID del operador y a SYSTEM acceder al almacén. Las
+pruebas comprueban el mecanismo correspondiente a cada sistema operativo.
+
 Otras medidas:
 
 - Los archivos se crean con `O_EXCL`, de modo que una clave nunca se sobrescribe por accidente.
@@ -32,9 +36,18 @@ La passphrase se entrega por variable de entorno. Si se pierde o se cambia, las 
 
 - Se verifica la firma de cada CSR antes de aceptarlo.
 - Se rechazan claves RSA de menos de 2048 bits y tipos de clave distintos de RSA y ECDSA.
+- Se rechazan claves ECDSA de menos de 256 bits.
 - La vigencia de un certificado emitido nunca supera la de la CA.
+- La emisión con CA vencida devuelve un error controlado. No se firma un documento si su cadena o CRL no son válidas.
+- Una CRL vencida no permite un veredicto válido. Su publicación la renueva automáticamente; también puede renovarse manualmente.
 - Los archivos subidos tienen un tamaño máximo (20 MB por defecto).
 - Los nombres de archivo de las descargas se sanean antes de enviarse en las cabeceras.
+- Se utiliza un nombre ASCII de respaldo y `filename*=UTF-8` para descargas Unicode.
+
+El `.sig` versión 1 autentica el resumen del documento. El nombre y la fecha
+declarada no están firmados; no son metadatos autenticados. La versión y el
+algoritmo se validan y la interfaz identifica la fecha como carente de sello
+de tiempo. El algoritmo mostrado se deriva de la clave, no de texto arbitrario.
 
 ## Limitaciones conocidas
 

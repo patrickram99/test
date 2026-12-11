@@ -102,7 +102,7 @@ def export_pkcs12(cert_id: int, body: Pkcs12In, db: Session = Depends(get_db)):
 
 @router.get("/crl", response_model=CRLOut | None)
 def crl_info(db: Session = Depends(get_db)):
-    return authority.latest_crl(db)
+    return authority.current_crl(db)
 
 
 @router.post("/crl/regenerate", response_model=CRLOut, status_code=201)
@@ -115,7 +115,7 @@ def crl_regenerate(db: Session = Depends(get_db)):
 
 @router.get("/crl/download")
 def crl_download(format: Literal["pem", "der"] = "pem", db: Session = Depends(get_db)):
-    row = authority.latest_crl(db)
+    row = authority.current_crl(db)
     if row is None:
         raise HTTPException(404, "Aún no se ha emitido ninguna CRL")
     if format == "der":

@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app.database import Base, get_engine  # noqa: E402
 from app.main import app  # noqa: E402
+from app.services import keystore  # noqa: E402
 
 
 @pytest.fixture
@@ -23,6 +24,7 @@ def client():
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     shutil.rmtree(_TMP / "keys", ignore_errors=True)
+    keystore._protect_directory.cache_clear()
     with TestClient(app) as test_client:
         yield test_client
 

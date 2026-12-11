@@ -1,0 +1,35 @@
+{
+  "fecha": "2026-12-11",
+  "alcance": "CA de laboratorio academico; 12 requisitos funcionales",
+  "pruebas": {
+    "Windows_SQLite": {
+      "tests": 37,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "Linux_PostgreSQL": {
+      "tests": 37,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  },
+  "comprobaciones_http": 17,
+  "persistencia_tras_reinicio": true,
+  "capturas_reales": 18,
+  "documentos": [
+    {
+      "archivo": "output/pdf/Manual_Usuario_CertAuthority.pdf",
+      "paginas": 25,
+      "sha256": "1458221b659bf4b861acca0b26b1213bc7118fb3cdda1db9cac1d12631a6e754",
+      "revision_visual": "paginas renderizadas con Poppler y revisadas"
+    },
+    {
+      "archivo": "output/pdf/Memoria_Tecnica_CertAuthority.pdf",
+      "paginas": 22,
+      "sha256": "681951636ea4e496ed51b62929693236252011654de2430c364ff3de4deb88ea",
+      "revision_visual": "paginas renderizadas con Poppler y revisadas"
+    }
+  ]
+}

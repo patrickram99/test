@@ -53,6 +53,8 @@ def _check_public_key(public_key) -> None:
     key_algorithm_name(public_key)
     if isinstance(public_key, rsa.RSAPublicKey) and public_key.key_size < 2048:
         raise PKIError("La clave RSA debe tener al menos 2048 bits")
+    if isinstance(public_key, ec.EllipticCurvePublicKey) and public_key.key_size < 256:
+        raise PKIError("La clave ECDSA debe tener al menos 256 bits")
 
 
 # --- Nombres ----------------------------------------------------------------
@@ -192,7 +194,10 @@ def issue_certificate(
         raise PKIError("El tipo de certificado debe ser 'server' o 'client'")
     public_key = csr.public_key()
     is_rsa = isinstance(public_key, rsa.RSAPublicKey)
-    now = utcnow() - timedelta(minutes=1)
+    current_time = utcnow()
+    if not ca_cert.not_valid_before_utc <= current_time < ca_cert.not_valid_after_utc:
+        raise PKIError("La CA no está vigente y no puede emitir certificados")
+    now = max(current_time - timedelta(minutes=1), ca_cert.not_valid_before_utc)
     # Un certificado nunca puede sobrevivir a su emisor.
     not_after = min(now + timedelta(days=validity_days), ca_cert.not_valid_after_utc)
 

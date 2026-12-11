@@ -1,8 +1,11 @@
 """Almacén de claves privadas: PEM PKCS#8 cifrado, archivos 0600 en un directorio 0700."""
 
 import os
+import csv
 import re
+import subprocess
 import uuid
+from functools import lru_cache
 from pathlib import Path
 
 from cryptography.hazmat.primitives import serialization
@@ -11,6 +14,31 @@ from ..config import get_settings
 
 CA_KEY_ID = "ca"
 _KEY_ID_RE = re.compile(r"^[a-z0-9]{1,64}$")
+
+
+@lru_cache
+def _windows_sid() -> str:
+    result = subprocess.run(["whoami", "/user", "/fo", "csv", "/nh"], check=True,
+                            capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
+    sid = next(csv.reader([result.stdout.strip()]))[-1]
+    if not re.fullmatch(r"S-1-[0-9-]+", sid):
+        raise RuntimeError("No se pudo identificar al propietario del almacén de claves")
+    return sid
+
+
+def _protect(path: Path, directory: bool = False) -> None:
+    if os.name == "nt":
+        rights = "(OI)(CI)F" if directory else "F"
+        subprocess.run(["icacls", str(path), "/inheritance:r", "/grant:r",
+                        f"*{_windows_sid()}:{rights}", f"*S-1-5-18:{rights}"],
+                       check=True, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+    else:
+        os.chmod(path, 0o700 if directory else 0o600)
+
+
+@lru_cache(maxsize=32)
+def _protect_directory(directory: Path) -> None:
+    _protect(directory, directory=True)
 
 
 def new_key_id() -> str:
@@ -22,7 +50,7 @@ def _path(key_id: str) -> Path:
         raise ValueError("Identificador de clave inválido")
     directory = get_settings().keys_dir
     directory.mkdir(parents=True, exist_ok=True)
-    os.chmod(directory, 0o700)
+    _protect_directory(directory.resolve())
     return directory / f"{key_id}.key.pem"
 
 
@@ -40,7 +68,7 @@ def save_private_key(key_id: str, key, *, overwrite: bool = False) -> None:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as handle:
         handle.write(pem)
-    os.chmod(path, 0o600)
+    _protect(path)
 
 
 def load_private_key(key_id: str):

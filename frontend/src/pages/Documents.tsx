@@ -118,7 +118,7 @@ function VerifyCard() {
             <DataList
               items={[
                 ["Firmante", result.signer.subject],
-                ["Firmado el", fmtDateTime(result.signed_at)],
+                ["Fecha declarada (sin sello de tiempo)", fmtDateTime(result.signed_at)],
                 ["Algoritmo", result.algorithm ?? "—"],
                 ["SHA-256 firmado", <code className="text-xs">{result.signed_sha256}</code>],
                 [

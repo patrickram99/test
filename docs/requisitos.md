@@ -1,6 +1,6 @@
 # Cumplimiento de requisitos
 
-Cada requisito funcional del enunciado, dónde se usa en la aplicación, qué endpoint lo implementa y qué prueba automática lo verifica. Las pruebas están en `backend/tests/test_api.py`.
+Cada requisito funcional del enunciado, dónde se usa en la aplicación, qué endpoint lo implementa y qué prueba automática lo verifica. Las 37 pruebas están en `backend/tests/test_api.py` y `backend/tests/test_regressions.py`. La entrega del 11/12/2026 pasó la suite en Windows/SQLite y Linux/PostgreSQL.
 
 | N.º | Requisito | Pantalla | Endpoint | Pruebas |
 |---|---|---|---|---|
@@ -59,6 +59,11 @@ Al aprobar una solicitud se elige el tipo y la vigencia (1 a 825 días). El cert
 
 Revocar un certificado y emitir la nueva CRL ocurren en la misma transacción, de modo que la CRL publicada siempre refleja todas las revocaciones. La CRL es X.509 v2, lleva número de CRL incremental y el motivo de cada revocación, y se descarga en PEM o DER. La revocación no se puede deshacer.
 
+La publicación de una CRL caducada la renueva mientras la CA esté vigente. La
+validación rechaza información de revocación caducada. La fila de CA serializa
+la numeración de CRL en PostgreSQL. El caso
+`test_expired_crl_is_rejected_and_renewed_on_publication` comprueba ambas fases.
+
 ### 7. Validación
 
 Se sube un certificado (PEM o DER) y la plataforma devuelve un veredicto con cinco comprobaciones independientes:
@@ -83,6 +88,19 @@ Al verificar se sube el documento junto con su `.sig`, y hay cuatro veredictos p
 | Firmante no confiable | El documento está íntegro, pero el certificado está revocado, vencido o no es de esta CA |
 
 Solo pueden firmar los certificados de cliente vigentes cuya clave privada guarda la plataforma.
+
+También se comprueba la confianza de su cadena y CRL antes de firmar. La fecha
+declarada no tiene sello de tiempo; el formato `.sig` no autentica el nombre ni
+la fecha del sobre. La versión y el algoritmo declarado deben ser compatibles.
+
+## Regresiones de la entrega final
+
+- `test_expired_root_rejects_issuance_cleanly`: CA vencida produce HTTP 422.
+- `test_unicode_exports_and_signature_download`: PEM, DER, cadena, PKCS#12 y firma con nombres Unicode.
+- `test_expired_crl_is_rejected_and_renewed_on_publication`: rechazo de CRL vencida y renovación.
+- `test_stale_crl_prevents_document_signing`: no se firma con confianza de revocación caducada.
+- `test_document_upload_limit`: rechazo HTTP 413 por tamaño excesivo.
+- `test_signature_version_and_algorithm_are_checked`: no se aceptan versiones o algoritmos inventados.
 
 ### 11. Exportación
 

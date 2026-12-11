@@ -1,0 +1,289 @@
+\def\tipodocumento{Manual de Usuario}
+\input{comun.tex}
+\begin{document}\portada
+\section{Introducción}
+\subsection{Propósito y destinatarios}
+Este manual explica cómo instalar, iniciar y utilizar CertAuthority en un laboratorio académico. Está dirigido al operador de la autoridad certificadora y a estudiantes que necesitan emitir certificados y demostrar firmas digitales sin conocimientos previos de administración de PKI.
+
+Los procedimientos cubren los doce requisitos del Proyecto 8: crear la raíz, recibir solicitudes, emitir certificados de servidor y cliente, consultar sus campos y estados, revocar, validar, firmar y verificar documentos, detectar alteraciones, exportar y consultar alertas de vencimiento.
+
+\subsection{Alcance de uso}
+CertAuthority administra una sola CA raíz, sin autoridades intermedias. La interfaz no utiliza cuentas ni roles: la opera una persona responsable dentro del equipo de laboratorio. No se debe publicar en Internet ni utilizar para certificados de producción. No proporciona una firma legal acreditada ni una firma visual incrustada en PDF.
+
+Las capturas pertenecen a una ejecución real con PostgreSQL 16 y Docker, en \url{http://localhost:8080}. El modo local de Windows ofrece las mismas pantallas en \url{http://localhost:5173}. Los números, fechas y huellas cambian en cada instalación.
+
+\subsection{Conceptos necesarios}
+\begin{description}
+\item[CA:] entidad del laboratorio que firma los certificados. Su certificado raíz es autofirmado.
+\item[Clave privada:] secreto que permite firmar. Se guarda cifrado y con permisos restringidos.
+\item[Clave pública:] permite comprobar una firma y forma parte del certificado.
+\item[CSR:] solicitud PKCS\#10 que contiene la identidad solicitada, la clave pública y una firma de prueba de posesión.
+\item[Certificado X.509:] relaciona una identidad con una clave pública, con emisor y período de validez.
+\item[SAN:] nombres alternativos DNS, IP o correo incluidos en un certificado.
+\item[CRL:] lista firmada de certificados revocados.
+\item[SHA-256:] resumen de 256 bits del contenido; permite detectar modificaciones.
+\item[Firma separada:] archivo \texttt{.sig} que acompaña al documento original para verificarlo.
+\end{description}
+\nota{Firmar no cifra ni oculta el contenido. La CA firma certificados; las claves de los certificados de cliente firman documentos. Son operaciones distintas.}
+
+\clearpage\section{Instalación y acceso}
+\subsection{Elegir el modo de ejecución}
+\begin{tabularx}{\linewidth}{lYY}\toprule
+Modo & Requisitos & Direcciones\\\midrule
+Docker & Docker Desktop iniciado, con contenedores Linux y Compose & Web: 8080; API: 8000. Incluye PostgreSQL.\\
+Windows local & Python 3.12 o superior, Node.js 22.12 o superior o 24, Git y PowerShell & Web: 5173; API: 8000. Usa SQLite.\\\bottomrule
+\end{tabularx}
+
+Reserve acceso a Internet para descargar dependencias y espacio libre para las imágenes de Docker. Utilice un navegador actualizado. El laboratorio probado utiliza Windows como anfitrión y Linux dentro de los contenedores.
+
+\subsection{Obtener el proyecto}
+En una terminal, clone la rama de entrega y entre en la carpeta:
+\begin{lstlisting}
+git clone --branch claude/instrucciones-md-plan-t403kj https://github.com/patrickram99/test.git
+cd test
+\end{lstlisting}
+Si ya tiene un clon sin cambios propios pendientes, actualícelo mediante \texttt{git pull}. No copie una carpeta \texttt{.venv} de otro equipo; las dependencias se instalan en cada computadora.
+
+\subsection{Arranque con Docker y PostgreSQL}
+\begin{enumerate}
+\item Abra Docker Desktop y espere a que su motor esté iniciado.
+\item En la raíz del proyecto, copie \texttt{.env.example} a \texttt{.env}.
+\item Edite \texttt{.env}; reemplace \texttt{CA\_KEY\_PASSPHRASE} y \texttt{POSTGRES\_PASSWORD} por secretos propios. No los comparta en capturas ni en Git.
+\item Ejecute los siguientes comandos en PowerShell:
+\end{enumerate}
+\begin{lstlisting}
+Copy-Item .env.example .env
+# Editar .env antes de continuar.
+docker compose up -d --build
+docker compose ps
+\end{lstlisting}
+\begin{enumerate}[resume]
+\item Espere a que la base esté saludable y la API complete sus migraciones.
+\item Abra \url{http://localhost:8080}. La documentación de API está en \url{http://localhost:8000/docs}.
+\end{enumerate}
+\nota{El comando de copia se usa solo la primera vez. Si ya existe un archivo \texttt{.env}, consérvelo: cambiar su passphrase impide leer las claves privadas creadas anteriormente.}
+
+\clearpage\subsection{Arranque local en Windows con SQLite}
+Si no va a utilizar Docker, ejecute una sola vez desde la raíz:
+\begin{lstlisting}
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt
+Push-Location frontend
+npm.cmd ci
+Pop-Location
+\end{lstlisting}
+Inicie después los servicios:
+\begin{lstlisting}
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Iniciar-CertAuthority.ps1
+\end{lstlisting}
+Abra \url{http://localhost:5173}. El script genera \texttt{backend/.env} si no existe, aplica las migraciones e inicia la API y Vite en segundo plano. Los datos se guardan en \texttt{backend/laboratorio.db}. Si el puerto 5173 o 8000 está ocupado, el script informa el conflicto sin detener otros programas.
+
+\subsection{Detener y volver a iniciar}
+En modo local:
+\begin{lstlisting}
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Detener-CertAuthority.ps1
+\end{lstlisting}
+Con Docker use \texttt{docker compose down}. Al volver a ejecutar el comando de inicio se conservan los datos y las claves de sus volúmenes.
+\nota{No use \texttt{docker compose down -v} para detener una demostración: elimina los volúmenes de la base y las claves. Cerrar el navegador no detiene los servicios.}
+
+\clearpage\section{Navegación y panel}
+El menú lateral contiene seis módulos. En pantallas pequeñas puede mostrarse en la parte superior.
+\begin{tabularx}{\linewidth}{lY}\toprule
+Módulo & Función\\\midrule
+Panel & Contadores por estado y alertas de vencimiento.\\
+Autoridad (CA) & Creación de la raíz, exportaciones y CRL.\\
+Solicitudes (CSR) & Generación, recepción, aprobación y rechazo.\\
+Certificados & Listado, detalle, exportación y revocación.\\
+Validar certificado & Comprobación de firma, fechas, cadena y revocación.\\
+Firmar y verificar & Firmas de documentos, verificación e historial.\\\bottomrule
+\end{tabularx}
+\captura{16-panel-alertas.jpg}{Panel con certificados vigentes, por vencer y revocados.}
+El filtro de alertas permite elegir 7, 15, 30, 60 o 90 días. Solo lista certificados no revocados que todavía no han vencido. El número de días se calcula en días completos y puede mostrar 4 cuando la emisión se configuró para 5 días. Las alertas son visuales; no se envían mensajes de correo.
+
+\clearpage\section{Crear y consultar la autoridad certificadora}
+\subsection{Crear la CA raíz -- RF01}
+\textbf{Condición previa:} la instalación todavía no tiene una CA.
+\begin{enumerate}
+\item Entre en \textbf{Autoridad (CA)}.
+\item Complete \textbf{Nombre común (CN)}; por ejemplo, ``CA Raíz del Laboratorio''.
+\item Indique una organización y el país de dos letras, por ejemplo \texttt{PE}.
+\item Seleccione la vigencia, entre 1 y 30 años; el valor inicial es 10.
+\item Pulse \textbf{Crear CA raíz} y espere a que termine la generación RSA.
+\end{enumerate}
+\captura{01-crear-ca.jpg}{Formulario de creación de la raíz.}
+\textbf{Resultado esperado:} aparecen el sujeto, serie, algoritmo RSA-4096, vigencia y huella SHA-256. Se crea también la primera CRL vacía. La operación no puede repetirse en la misma instalación.
+\nota{La raíz es autofirmada y pertenece al laboratorio. No se instala automáticamente como raíz confiable de Windows o de su navegador. Para este proyecto no necesita modificar el almacén de certificados del equipo.}
+
+\clearpage\subsection{Consultar y exportar la CA -- RF11}
+Use los botones \textbf{Certificado (PEM)}, \textbf{Certificado (DER)}, \textbf{Clave pública (PEM)} o \textbf{Clave pública (DER)}. PEM es texto delimitado; DER es binario. La clave privada de la CA no tiene una opción de exportación.
+\captura{02-ca-crl.jpg}{Certificado raíz generado y opciones de exportación.}
+
+\clearpage\section{Solicitudes y emisión de certificados}
+\subsection{Generar un CSR dentro de la plataforma -- RF02}
+\begin{enumerate}
+\item Abra \textbf{Solicitudes (CSR)} y mantenga \textbf{Generar en la plataforma}.
+\item Ingrese un CN. Para una persona puede usar ``Firmante de demostración''; para un servidor, \texttt{web.laboratorio.test}.
+\item Elija \textbf{Cliente (autenticación y firma)} para firmar documentos o \textbf{Servidor (TLS)} para identificar un servicio.
+\item Seleccione RSA 2048, RSA 4096 o ECDSA P-256.
+\item Complete SAN según el uso: DNS de servidor, direcciones IP y/o correos. Separe valores por comas.
+\item Pulse \textbf{Generar clave y CSR}. La solicitud aparecerá como \textbf{Pendiente}.
+\end{enumerate}
+\captura{03-generar-csr.jpg}{Solicitud de cliente con clave RSA y SAN de correo.}
+La clave privada queda cifrada en el servidor. Crear el CSR no emite todavía el certificado; hay que aprobarlo.
+
+\clearpage\subsection{Recibir un CSR externo -- RF02}
+\begin{enumerate}
+\item Seleccione \textbf{Subir un CSR propio}.
+\item Cargue un archivo PKCS\#10 en PEM o pegue todo su contenido, incluidas las líneas delimitadoras.
+\item Seleccione el tipo de certificado y pulse \textbf{Enviar solicitud}.
+\end{enumerate}
+\captura{05-csr-externo.jpg}{Recepción de un CSR generado fuera del sistema.}
+El sistema verifica su firma y rechaza claves RSA de menos de 2048 bits y ECDSA de menos de 256 bits. La clave privada externa sigue con el solicitante: esta opción no permite luego firmar documentos en la plataforma ni descargar un PKCS\#12 con esa clave.
+
+\clearpage\subsection{Aprobar y emitir -- RF03 y RF04}
+\begin{enumerate}
+\item En la lista de solicitudes pendientes, pulse \textbf{Revisar}.
+\item Compruebe sujeto, SAN y si la clave está en la plataforma o con el solicitante.
+\item Confirme el tipo y la vigencia entre 1 y 825 días.
+\item Pulse \textbf{Emitir certificado}.
+\end{enumerate}
+\captura{04-aprobar-csr.jpg}{Revisión del CSR y selección de vigencia antes de emitir.}
+La solicitud cambia a \textbf{Aprobada}. En Certificados aparece una nueva serie, su emisor, vigencia y usos. Su vencimiento nunca supera el de la raíz. Una solicitud ya resuelta no puede aprobarse otra vez. Si la CA está vencida, la emisión se rechaza con una explicación.
+
+\clearpage\subsection{Rechazar una solicitud}
+Desde \textbf{Revisar}, ingrese el motivo y pulse \textbf{Rechazar}. El estado será \textbf{Rechazada}; no se emitirá un certificado ni podrá aprobarse ese mismo registro posteriormente. Para corregir datos, presente un nuevo CSR.
+\captura{06-rechazar-csr.jpg}{Rechazo motivado de una solicitud externa.}
+
+\clearpage\section{Consultar y exportar certificados}
+\subsection{Listado y estados -- RF05 y RF12}
+Entre en \textbf{Certificados} y filtre por Todos, Vigentes, Por vencer, Vencidos o Revocados.
+\captura{07-certificados.jpg}{Listado de certificados de cliente y servidor.}
+\begin{description}
+\item[Vigente:] no está revocado, no ha vencido y está fuera del umbral de alerta.
+\item[Por vencer:] todavía es válido, pero está dentro del umbral configurado, inicialmente 30 días.
+\item[Vencido:] su fecha final ya pasó.
+\item[Revocado:] fue retirado de confianza antes o después de su vencimiento.
+\end{description}
+Estos estados se calculan al consultar, no requieren un proceso manual de actualización. Ante cambios de fecha durante una sesión abierta, recargue la página para solicitar datos actuales.
+
+\clearpage\subsection{Detalle y exportación -- RF04 y RF11}
+Pulse \textbf{Ver} para revisar sujeto, emisor, SAN, número de serie, algoritmo, vigencia y huella. Las opciones de exportación son:
+\begin{itemize}
+\item \textbf{PEM}: certificado en texto; no contiene la clave privada.
+\item \textbf{DER}: certificado binario, extensión \texttt{.cer}.
+\item \textbf{Cadena completa (PEM)}: certificado emitido seguido de la raíz.
+\item \textbf{PKCS\#12}: paquete \texttt{.p12} con certificado, clave privada y raíz. Requiere una contraseña de al menos 4 caracteres y que la plataforma custodie la clave.
+\end{itemize}
+\captura{08-detalle-exportar.jpg}{Detalle de un certificado y formatos de exportación.}
+\nota{Use una contraseña larga para el PKCS\#12 y entréguelo solo a su titular. Quien tiene el paquete y su contraseña puede usar su clave privada. No se incluye ningún \texttt{.p12} en la entrega del repositorio.}
+
+\clearpage\section{Validar un certificado -- RF07}
+\begin{enumerate}
+\item Abra \textbf{Validar certificado}.
+\item Cargue un certificado PEM/DER o pegue su contenido PEM. Si selecciona un archivo, el área de texto queda deshabilitada.
+\item Pulse \textbf{Validar}.
+\item Revise cada comprobación, además del resultado general.
+\end{enumerate}
+\captura{09-validar-vigente.jpg}{Certificado vigente con las cinco comprobaciones correctas.}
+Se comprueban emisor, firma de la CA, vigencia del certificado, cadena directa a una raíz autofirmada válida y CRL firmada vigente. La validación no comprueba el nombre de un servidor TLS concreto ni una cadena con CA intermedias.
+
+Si la CRL está vencida, no se declara válido el certificado. Vaya a \textbf{Autoridad (CA)} para consultarla o pulse \textbf{Emitir CRL ahora} y repita la validación. La publicación de una CRL vencida también dispara su renovación automática mientras la CA siga vigente.
+
+\clearpage\section{Firmar documentos -- RF08}
+\textbf{Condiciones previas:} CA inicializada y vigente, CRL vigente y certificado de cliente no revocado ni vencido, con su clave guardada en el sistema.
+\begin{enumerate}
+\item Abra \textbf{Firmar y verificar}.
+\item En \textbf{Firmar un documento}, seleccione el archivo original.
+\item Seleccione el certificado firmante. No se ofrecen certificados de servidor o sin clave disponible.
+\item Pulse \textbf{Firmar documento}.
+\item Compruebe el mensaje de éxito y pulse \textbf{Descargar firma (.sig)}.
+\item Conserve juntos el archivo original y la firma; no cambie el contenido original si quiere mantener una verificación íntegra.
+\end{enumerate}
+\captura{10-firmar-documento.jpg}{Firma creada y descarga de su archivo separado.}
+Se admite cualquier tipo de archivo, con máximo de 20 MB por archivo de forma predeterminada. El documento no se modifica. El sistema registra nombre, resumen, algoritmo, firma y certificado; no conserva el documento completo en la base de datos. El historial permite volver a descargar la firma.
+
+\clearpage\section{Verificar firmas y detectar alteraciones -- RF09 y RF10}
+\subsection{Verificar el original}
+En \textbf{Verificar una firma}, cargue el documento original y su \texttt{.sig}; pulse \textbf{Verificar}. No es necesario seleccionar manualmente al firmante: su certificado viene en el archivo de firma.
+\captura{11-firma-valida.jpg}{Firma válida: resumen coincidente y certificado confiable.}
+\textbf{Firma válida e íntegra} significa que la firma es correcta, el contenido coincide y el certificado está vigente y no revocado dentro de la CA de laboratorio.
+
+\clearpage\subsection{Detectar un documento alterado}
+Haga una copia del documento original y cambie ``100 soles'' por ``900 soles''. Verifique la copia con el mismo \texttt{.sig} del original.
+\captura{12-documento-alterado.jpg}{Documento alterado: la firma del resumen original es auténtica, pero los hashes difieren.}
+El resultado \textbf{Documento alterado} significa que se comprobó una firma auténtica del resumen declarado, pero el archivo cargado tiene otro contenido. No vuelva a firmar la copia para esta prueba, porque entonces estaría creando una nueva firma válida de otro documento.
+
+\clearpage\subsection{Distinguir una firma inválida}
+Un archivo de firma manipulado puede devolver \textbf{Firma inválida}; si su estructura o versión no son admitidas, aparece un error de formato. No es suficiente sustituir el resumen en el JSON para hacer pasar un documento modificado.
+\captura{13-firma-invalida.jpg}{Firma inválida después de manipular el resumen declarado.}
+Cuando no se puede comprobar una firma auténtica, la integridad se muestra como no evaluable. El sistema distingue este caso del documento alterado.
+
+\clearpage\subsection{Distinguir un firmante no confiable}
+Una firma con contenido intacto puede devolver \textbf{Firmante no confiable} si el certificado está revocado, vencido o no encadena con la raíz del laboratorio.
+\captura{18-firmante-no-confiable.jpg}{Documento íntegro y firma auténtica, con certificado revocado.}
+\nota{La fecha mostrada es declarada y no tiene sello de tiempo confiable. El sistema evalúa la confianza actual; no acredita que una firma se realizó antes de una revocación. El nombre y la fecha del sobre \texttt{.sig} no son metadatos autenticados.}
+
+\clearpage\section{Revocar y publicar la CRL -- RF06}
+\subsection{Revocar un certificado}
+\begin{enumerate}
+\item En \textbf{Certificados}, pulse \textbf{Ver} sobre el certificado elegido.
+\item Seleccione un motivo: por ejemplo, \textbf{Clave comprometida}.
+\item Pulse \textbf{Revocar}; revise la selección.
+\item Pulse \textbf{Confirmar revocación}. Use \textbf{Cancelar} si seleccionó el certificado equivocado.
+\end{enumerate}
+\captura{14-confirmar-revocacion.jpg}{Confirmación explícita de una revocación irreversible.}
+La revocación no se deshace. El certificado pasa a Revocado y se publica una nueva CRL dentro de la misma transacción. No se elimina el historial. Para reemplazarlo, cree una nueva solicitud y un nuevo certificado.
+
+\clearpage\subsection{Consultar y descargar la lista}
+En \textbf{Autoridad (CA)}, revise número de CRL, cantidad de revocados, fecha de emisión y próxima actualización. Descárguela con \textbf{CRL (PEM)} o \textbf{CRL (DER)}. \textbf{Emitir CRL ahora} permite renovarla manualmente; también se renueva al publicarse si está caducada.
+\captura{17-crl-actualizada.jpg}{CRL número 2 con el certificado de demostración revocado.}
+Si vuelve a validar el certificado revocado, la firma y su vigencia pueden seguir correctas, pero el resultado global será negativo por revocación.
+\captura{15-validar-revocado.jpg}{Validación negativa por inclusión en la CRL.}
+
+\clearpage\section{Recorrido de demostración completo}
+Puede reproducir los doce requisitos con la siguiente secuencia:
+\begin{enumerate}
+\item Inicie una instalación y cree su CA raíz.
+\item Genere un CSR de servidor con DNS \texttt{web.laboratorio.test}; apruébelo.
+\item Genere un CSR de cliente; apruébelo y revise sus campos.
+\item Emita otro certificado con 5 días de vigencia y consulte su alerta en el Panel.
+\item Exporte el certificado de cliente en PEM/DER y la clave pública de la raíz.
+\item Valide el certificado de cliente exportado.
+\item Firme un texto ``Contrato de laboratorio: pagar 100 soles.'' y descargue su \texttt{.sig}.
+\item Verifique original y firma: debe ser válido.
+\item Verifique una copia con ``900 soles'' y la misma firma: debe ser alterado.
+\item Revoque el certificado, descargue la CRL y valide de nuevo: debe ser no válido.
+\item Verifique original y firma otra vez: debe mostrar firmante no confiable.
+\item Detenga y reinicie sin borrar volúmenes; compruebe la persistencia del historial.
+\end{enumerate}
+Los archivos de texto de ejemplo están en \texttt{docs/entrega/demo/}. Las capturas ilustran una instalación concreta; cada persona debe generar su propia firma con su certificado, porque la confianza depende de la raíz local.
+
+\section{Respaldo, conservación y recuperación}
+\begin{itemize}
+\item \textbf{Windows local:} detenga ambos servicios. Respalde juntos \path{backend/laboratorio.db}, \path{backend/keys/} y \path{backend/.env}, en almacenamiento privado protegido.
+\item \textbf{Docker:} preserve los volúmenes \texttt{pgdata} y \texttt{keys}, además del archivo \texttt{.env}; para la base puede utilizar \texttt{pg\_dump}. El nombre real del volumen lleva el prefijo del proyecto Compose.
+\item Para restaurar, utilice el mismo conjunto de base, claves y contraseña. Una base restaurada sin sus claves no puede emitir o firmar con esas identidades.
+\item No cambie la passphrase para ``renovar'' una CA: no recifra las claves existentes. Ante pérdida de la contraseña no hay recuperación automática.
+\end{itemize}
+
+\clearpage\section{Solución de problemas}
+\begin{longtable}{p{4cm}p{10.7cm}}\toprule
+Problema & Acción recomendada\\\midrule\endhead
+El navegador no carga & Compruebe que los servicios estén iniciados. Use 8080 con Docker o 5173 en modo local. Revise \texttt{docker compose ps} o los registros de \texttt{.local/}.\\
+Docker no responde & Abra Docker Desktop y espere el inicio del motor Linux. No basta con tener el comando instalado.\\
+Puerto ocupado & No ejecute simultáneamente dos servicios sobre el mismo puerto. Detenga la instancia anterior mediante su script o Compose.\\
+La CA ya existe & Es el comportamiento previsto. Continúe con Solicitudes; no borre la instalación para repetir un paso durante una demostración.\\
+No aparecen certificados firmantes & Emita uno de tipo Cliente, vigente y con clave generada en la plataforma. Un CSR externo no aporta su clave.\\
+CSR inválido & Revise que sea PKCS\#10 PEM completo y que su clave tenga longitud admitida. No cargue un certificado en lugar de un CSR.\\
+La CA no está vigente & No se permite emitir con una raíz vencida. Prepare un nuevo laboratorio de forma controlada y preserve el historial anterior.\\
+CRL vencida & Consulte la CRL en Autoridad para renovarla o pulse Emitir CRL ahora; repita la validación.\\
+Error de passphrase & Restaure la configuración original. No reemplace la contraseña por otra: el cifrado de las claves sigue usando la anterior.\\
+Archivo demasiado grande & Use archivos de hasta 20 MB cada uno o ajuste conscientemente \texttt{MAX\_UPLOAD\_MB} y el límite del proxy.\\
+Firma inválida o formato inválido & Seleccione el \texttt{.sig} correspondiente. No edite su contenido. Versiones o algoritmos incompatibles son rechazados.\\
+Firmante no confiable & Revise certificado, raíz, vigencia y revocación. Una firma íntegra no corrige un certificado retirado de confianza.\\
+Exportación PKCS\#12 no disponible & La plataforma no custodia la clave de los CSR externos. Use la clave original del solicitante fuera de la plataforma.\\\bottomrule
+\end{longtable}
+
+\section{Límites y buenas prácticas}
+No hay autenticación ni separación de roles; mantenga el acceso limitado al equipo de laboratorio. No hay HSM, OCSP ni sellado de tiempo. Las firmas usan un formato propio, no PAdES ni CMS/PKCS\#7. La custodia de claves por el operador impide atribuir no repudio personal. Las alertas no reemplazan una política de renovación. Para apoyo técnico, entregue el mensaje de error y el procedimiento, sin adjuntar claves, contraseñas ni paquetes privados.
+\end{document}

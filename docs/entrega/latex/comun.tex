@@ -1,0 +1,49 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[spanish,es-tabla]{babel}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.4cm,headheight=15pt]{geometry}
+\usepackage{graphicx,float,booktabs,longtable,array,tabularx,xcolor}
+\usepackage{fancyhdr,enumitem,hyperref,caption,amsmath,tikz,listings}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,calc}
+\definecolor{azul}{HTML}{243B65}
+\definecolor{gris}{HTML}{F2F4F8}
+\hypersetup{colorlinks=true,linkcolor=azul,urlcolor=azul,pdftitle={CertAuthority},pdfauthor={Maria Fernanda Adira y Patrick Ramirez Santos}}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{CertAuthority}\fancyhead[R]{\small\tipodocumento}
+\fancyfoot[C]{\thepage}
+\setlength{\parskip}{5pt}\setlength{\parindent}{0pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{5pt}
+\setlist{itemsep=3pt,topsep=4pt}
+\captionsetup{font=small,labelfont=bf}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\lstset{basicstyle=\ttfamily\footnotesize,breaklines=true,columns=fullflexible,keepspaces=true,frame=single,backgroundcolor=\color{gris},showstringspaces=false,aboveskip=8pt,belowskip=8pt}
+\newcommand{\nota}[1]{\begin{quote}\small\textbf{Importante.} #1\end{quote}}
+\newcommand{\captura}[3][0.98]{\begin{figure}[H]\centering\includegraphics[width=#1\linewidth,height=0.57\textheight,keepaspectratio]{../capturas/#2}\caption{#3}\small Fuente: captura real del laboratorio de demostración, 11/12/2026.\end{figure}}
+\newcommand{\portada}{
+\hypersetup{pageanchor=false}
+\begin{titlepage}\centering
+\vspace*{1.2cm}
+{\Large\bfseries Universidad La Salle - Arequipa\par}
+\vspace{0.5cm}{\large Facultad de Ingeniería\par}
+\vspace{0.3cm}{\large Escuela Profesional de Ingeniería de Software\par}
+\vspace{1.8cm}
+{\LARGE\bfseries\tipodocumento\par}
+\vspace{0.6cm}{\Huge\bfseries CertAuthority\par}
+\vspace{0.5cm}{\large Autoridad Certificadora de Laboratorio\par y Gestor de Firmas Digitales\par}
+\vspace{0.7cm}{\large\textbf{Proyecto 8 -- Nivel 2}\par}
+{PKI, certificados X.509 y firmas digitales\par}
+\vfill
+\begin{tabular}{rl}
+\textbf{Curso:}& Ciberseguridad\\[5pt]
+\textbf{Docente:}& Marco Antonio Camacho Alatrista\\[5pt]
+\textbf{Integrantes:}& Maria Fernanda Adira\\[3pt]
+& Patrick Ramirez Santos\\[5pt]
+\textbf{Entrega:}& Versión final académica\\
+\end{tabular}
+\vspace{1cm}\par Arequipa, Perú\par 11 de diciembre de 2026
+\end{titlepage}
+\pagenumbering{roman}\hypersetup{pageanchor=true}{\small\setlength{\parskip}{0pt}\tableofcontents}\clearpage
+\listoffigures\clearpage\pagenumbering{arabic}}
+\tikzset{box/.style={draw=azul,rounded corners,fill=gris,align=center,minimum height=1cm,text width=3.1cm,font=\small},arr/.style={-{Latex[length=2mm]},thick,draw=azul}}
