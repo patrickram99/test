@@ -20,6 +20,10 @@
 \newcolumntype{Y}{>{\raggedright\arraybackslash}X}
 \lstset{basicstyle=\ttfamily\footnotesize,breaklines=true,columns=fullflexible,keepspaces=true,frame=single,backgroundcolor=\color{gris},showstringspaces=false,aboveskip=8pt,belowskip=8pt}
 \newcommand{\nota}[1]{\begin{quote}\small\textbf{Importante.} #1\end{quote}}
+\definecolor{verde}{HTML}{2E7D4F}
+\definecolor{verdeclaro}{HTML}{EAF5EE}
+\newcommand{\consejo}[1]{\par\medskip\noindent\fcolorbox{verde}{verdeclaro}{\parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule}{\small\textbf{Consejo.} #1}}\par\medskip}
+\newcommand{\resultado}[1]{\par\medskip\noindent\fcolorbox{azul}{gris}{\parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule}{\small\textbf{Resultado esperado.} #1}}\par\medskip}
 \newcommand{\captura}[3][0.98]{\begin{figure}[H]\centering\includegraphics[width=#1\linewidth,height=0.57\textheight,keepaspectratio]{../capturas/#2}\caption{#3}\small Fuente: captura real del laboratorio de demostración, 11/12/2026.\end{figure}}
 \newcommand{\portada}{
 \hypersetup{pageanchor=false}

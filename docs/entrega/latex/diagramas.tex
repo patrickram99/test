@@ -1,0 +1,51 @@
+% Estilos TikZ de los diagramas C4 y UML de la Memoria Técnica.
+\usetikzlibrary{shapes.multipart,fit,backgrounds}
+\definecolor{c4persona}{HTML}{08427B}
+\definecolor{c4sistema}{HTML}{1168BD}
+\definecolor{c4contenedor}{HTML}{438DD5}
+\definecolor{c4componente}{HTML}{B7D7F5}
+\definecolor{c4externo}{HTML}{7A7A7A}
+\definecolor{notauml}{HTML}{FFF8DC}
+\tikzset{
+  c4base/.style={rounded corners=2pt,align=center,text width=3.3cm,minimum height=1.7cm,inner sep=5pt,font=\small},
+  c4per/.style={c4base,fill=c4persona,text=white,text width=4.2cm},
+  c4sis/.style={c4base,fill=c4sistema,text=white},
+  c4ext/.style={c4base,fill=c4externo,text=white,text width=4.2cm},
+  c4con/.style={c4base,fill=c4contenedor,text=white,text width=4.2cm},
+  c4com/.style={c4base,fill=c4componente,draw=c4contenedor,text=black},
+  c4vol/.style={c4base,fill=gris,draw=azul,text=black,text width=4.2cm},
+  c4lim/.style={draw=c4externo,dashed,thick,rounded corners=3pt},
+  c4grp/.style={draw=c4contenedor,dashed,rounded corners=3pt,fill=gris},
+  c4limt/.style={font=\scriptsize\bfseries,text=c4externo,inner sep=3pt},
+  c4rel/.style={-{Latex[length=2.2mm]},thick,draw=c4externo},
+  et/.style={font=\scriptsize,align=center,fill=white,inner sep=1.5pt,text=black},
+  cu/.style={ellipse,draw=azul,fill=gris,align=center,text width=3.7cm,inner sep=1pt,minimum height=0.95cm,font=\scriptsize},
+  inc/.style={-{Straight Barb[length=2mm]},dashed,draw=azul},
+  clase/.style={draw=azul,rectangle split,rectangle split parts=2,rectangle split part fill={gris,white},text width=4.5cm,align=left,inner sep=3pt,font=\scriptsize\ttfamily},
+  clase3/.style={clase,rectangle split parts=3,rectangle split part fill={gris,white,white}},
+  her/.style={-{Triangle[open,length=3mm,width=3mm]},thick,draw=azul},
+  aso/.style={-{Straight Barb[length=2mm]},thick,draw=azul},
+  dep/.style={-{Straight Barb[length=2mm]},dashed,thick,draw=azul},
+  nota/.style={draw=azul,fill=notauml,align=left,text width=9.3cm,inner sep=4pt,font=\scriptsize},
+  est/.style={draw=azul,fill=gris,rounded corners=8pt,minimum width=2.2cm,minimum height=0.8cm,font=\small\ttfamily},
+}
+% Texto de un elemento C4: nombre, [tipo: tecnología] y responsabilidad.
+\newcommand{\cq}[3]{\textbf{#1}\\{\scriptsize [#2]}\\[2pt]{\scriptsize #3}}
+% Cabeza de una persona C4 sobre el nodo indicado.
+\newcommand{\persona}[1]{\node[circle,fill=c4persona,draw=white,line width=1pt,minimum size=8mm] at ([yshift=4.5mm]#1.north) {};}
+% Actor UML: x, y y etiqueta.
+\newcommand{\actor}[3]{\begin{scope}[shift={(#1,#2)}]
+\draw[thick,draw=azul,fill=gris] (0,0.6) circle (0.22);
+\draw[thick,draw=azul] (0,0.38)--(0,-0.25) (-0.4,0.15)--(0.4,0.15) (0,-0.25)--(-0.32,-0.75) (0,-0.25)--(0.32,-0.75);
+\node[font=\scriptsize\bfseries,align=center] at (0,-1.25) {#3};
+\end{scope}}
+% Nombre de clase UML con estereotipo opcional, y línea de atributo.
+\newcommand{\cn}[2]{\if\relax\detokenize{#1}\relax\else\hfill{\rmfamily #1}\hfill\null\\\fi\hfill{\rmfamily\bfseries\footnotesize #2}\hfill\null}
+\newcommand{\at}[1]{#1}
+% Diagrama de secuencia: participantes en x = 0, 3, 6, 9 y 12.
+\newcommand{\participantes}[1]{\foreach \x/\name in {0/Operador,3/React,6/FastAPI,9/Almacén,12/PostgreSQL} {
+\node[draw=azul,fill=gris,minimum width=2.4cm,minimum height=0.7cm,font=\small] at (\x,0) {\name};
+\draw[dashed] (\x,-0.4)--(\x,#1);}}
+\newcommand{\msj}[4]{\draw[arr] (#1,#3)--node[above=1pt,font=\footnotesize,fill=white,inner sep=1pt]{#4}(#2,#3);}
+\newcommand{\resp}[4]{\draw[arr,dashed] (#1,#3)--node[above=1pt,font=\footnotesize,fill=white,inner sep=1pt]{#4}(#2,#3);}
+\newcommand{\propio}[3]{\draw[arr] (#1,#2)--++(0.35,0)--++(0,-0.4)--++(-0.35,0);\node[font=\footnotesize,anchor=west,align=left,fill=white,inner sep=1.5pt] at (#1+0.45,#2-0.2) {#3};}

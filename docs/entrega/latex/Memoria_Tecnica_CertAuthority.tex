@@ -1,5 +1,6 @@
 \def\tipodocumento{Memoria Técnica Descriptiva}
 \input{comun.tex}
+\input{diagramas.tex}
 \begin{document}\portada
 \section{Objetivo, alcance y título del software}
 \subsection{Objetivo general}
@@ -61,38 +62,7 @@ RF & Requisito & Implementación & Verificación\\\midrule\endhead
 \end{longtable}
 La suite original tiene 31 casos; la entrega agrega 6 regresiones, para un total de 37. El Manual de Usuario aporta capturas reales de la ejecución de los flujos principales.
 
-\section{Arquitectura y componentes}
-\begin{figure}[H]\centering
-\begin{tikzpicture}[node distance=0.7cm]
-\node[box] (browser) {Navegador\\React / TypeScript};
-\node[box,below=of browser] (web) {Nginx\\archivos estáticos + /api};
-\node[box,below=of web] (api) {FastAPI / Uvicorn\\routers + esquemas};
-\node[box,below left=0.8cm and 0.3cm of api] (pki) {Servicios PKI\\cryptography};
-\node[box,below right=0.8cm and 0.3cm of api] (db) {SQLAlchemy / Alembic\\PostgreSQL 16};
-\node[box,below=of pki] (keys) {Volumen keys\\PKCS\#8 cifrado};
-\draw[arr] (browser)--(web);\draw[arr] (web)--node[right,font=\small]{HTTP / JSON}(api);
-\draw[arr] (api)--(pki);\draw[arr] (api)--(db);\draw[arr] (pki)--(keys);
-\end{tikzpicture}
-\caption{Diagrama de componentes del despliegue Docker.}\end{figure}
-\texttt{web} sirve React y reenvía las rutas \texttt{/api/}. La API valida las entradas y ejecuta la lógica. PostgreSQL guarda metadatos, certificados públicos, CRL y firmas. Solo el contenedor API monta el volumen de claves. En modo local Vite sustituye a Nginx y SQLite a PostgreSQL.
-
-\clearpage\section{Diseño de módulos y clases}
-\subsection{Separación de responsabilidades}
-\texttt{pki.py} contiene operaciones criptográficas sin HTTP ni base de datos. \texttt{authority.py} coordina estado, CRL y validación mediante sesiones SQLAlchemy. \texttt{keystore.py} administra la custodia de claves. Los routers convierten errores de negocio en respuestas HTTP y serializan resultados mediante los esquemas de \texttt{schemas.py}.
-\begin{figure}[H]\centering
-\resizebox{\linewidth}{!}{\begin{tikzpicture}[node distance=1cm]
-\node[box,text width=4.3cm] (ca) {\textbf{CertificateAuthority}\\id, subject, serial, pem\\not\_before, not\_after};
-\node[box,text width=4.3cm,right=1cm of ca] (csr) {\textbf{CSRRequest}\\id, pem, subject, san\\status, key\_id};
-\node[box,text width=4.3cm,below=1cm of csr] (cert) {\textbf{Certificate}\\id, serial, pem, csr\_id\\key\_id, revoked\_at};
-\node[box,text width=4.3cm,below=1cm of ca] (crl) {\textbf{RevocationList}\\crl\_number, pem\\this\_update, next\_update};
-\node[box,text width=4.3cm,below=1cm of cert] (sig) {\textbf{DocumentSignature}\\certificate\_id, sha256\\signature\_b64, signed\_at};
-\draw[arr] (csr)--node[right]{certificate}(cert);
-\draw[arr] (sig)--node[right]{certificate}(cert);
-\draw[dashed,arr] (ca)--node[left,font=\small]{firma lógica}(crl);
-\draw[dashed,arr] (ca)--(cert);
-\end{tikzpicture}}
-\caption{Clases ORM reales y asociaciones principales; líneas discontinuas son vínculos lógicos.}\end{figure}
-Las clases modelan registros, no usuarios autenticados. \texttt{UTCDateTime} normaliza fechas a UTC y recupera la zona horaria cuando SQLite la omite. Los estados de certificados no se almacenan: se calculan a partir de sus fechas y su revocación.
+\catcode`\_=12 \input{arquitectura.tex}\catcode`\_=8
 
 \section{Flujos de funcionamiento}
 \subsection{Emisión de un certificado}
@@ -107,6 +77,24 @@ Las clases modelan registros, no usuarios autenticados. \texttt{UTCDateTime} nor
 \draw[arr] (a)--(b);\draw[arr] (b)--(c);\draw[arr] (c)--(d);\draw[arr] (d)--(e);\draw[arr] (e)--(f);
 \end{tikzpicture}\caption{Flujo de recepción y emisión.}\end{figure}
 Un CSR firmado demuestra posesión de su clave, no una identidad real. Esa revisión corresponde al operador. Los campos solicitados no convierten al certificado en una CA: la emisión fija \texttt{BasicConstraints(ca=False)} y los usos admitidos.
+
+\subsection{Diagrama de secuencia de emisión}
+\begin{figure}[H]\centering
+\resizebox{\linewidth}{!}{\begin{tikzpicture}[x=1.5cm]
+\participantes{-8.6}
+\msj{0}{3}{-1}{Revisar y Emitir certificado}
+\msj{3}{6}{-1.8}{POST /csr/\{id\}/approve}
+\msj{6}{12}{-2.6}{leer CA; bloquear la solicitud pendiente}
+\resp{12}{6}{-3.2}{fila de la CA y del CSR}
+\msj{6}{9}{-4}{cargar clave de la CA}
+\resp{9}{6}{-4.6}{clave descifrada en memoria}
+\propio{6}{-5.1}{issue\_certificate: firma X.509}
+\msj{6}{12}{-6.5}{guardar certificado y marcar aprobada (commit)}
+\resp{6}{3}{-7.3}{201 + certificado}
+\resp{3}{0}{-8.1}{listas y contadores actualizados}
+\end{tikzpicture}}
+\caption{Secuencia de aprobación de un CSR y emisión del certificado.}\end{figure}
+El bloqueo de la fila hace que una segunda aprobación simultánea encuentre la solicitud ya resuelta y reciba HTTP 409. La clave de la CA se usa solo dentro de la API; certificado y decisión se confirman en una única transacción.
 
 \subsection{Firma y verificación de documentos}
 \begin{figure}[H]\centering
@@ -128,7 +116,7 @@ Al revocar se bloquea el certificado, se registra fecha y motivo y se genera una
 
 \subsection{Diagrama de secuencia de firma}
 \begin{figure}[H]\centering
-\resizebox{\linewidth}{!}{\begin{tikzpicture}
+\resizebox{\linewidth}{!}{\begin{tikzpicture}[x=1.5cm]
 \foreach \x/\name in {0/Operador,3/React,6/FastAPI,9/Almacen,12/PostgreSQL} {
 \node[draw,fill=gris,minimum width=2.4cm,minimum height=0.7cm] at (\x,0) {\name};
 \draw[dashed] (\x,-0.4)--(\x,-6.5);}
@@ -144,6 +132,43 @@ Al revocar se bloquea el certificado, se registra fecha y motivo y se genera una
 \end{tikzpicture}}
 \caption{Secuencia simplificada de firma de documentos; Almacén representa archivos PKCS\#8.}\end{figure}
 La API comprueba primero el estado del certificado y su cadena. El almacén descifra la clave solo para realizar la operación en memoria; no la envía al navegador. La base recibe el resumen y la firma, y la respuesta permite descargar el sobre separado. El archivo original permanece en poder del usuario. Una respuesta exitosa no implica un sello de tiempo ni una atribución legal del acto.
+
+\subsection{Diagrama de secuencia de verificación}
+\begin{figure}[H]\centering
+\resizebox{\linewidth}{!}{\begin{tikzpicture}[x=1.5cm]
+\participantes{-8.2}
+\msj{0}{3}{-1}{documento y archivo .sig}
+\msj{3}{6}{-1.8}{POST /documents/verify}
+\propio{6}{-2.3}{validar el sobre y calcular SHA-256}
+\propio{6}{-3.3}{verify\_digest y comparar hashes}
+\msj{6}{12}{-4.7}{leer la CA y la última CRL}
+\resp{12}{6}{-5.3}{raíz y CRL}
+\propio{6}{-5.8}{validate\_certificate del firmante}
+\resp{6}{3}{-7.1}{200 + veredicto y comprobaciones}
+\resp{3}{0}{-7.9}{veredicto y detalle en pantalla}
+\end{tikzpicture}}
+\caption{Secuencia de verificación de una firma; el almacén de claves no interviene.}\end{figure}
+Verificar solo requiere material público: el certificado del firmante viaja en el propio sobre y la clave privada no se consulta. La operación no escribe en la base de datos.
+
+\subsection{Diagrama de secuencia de revocación}
+\begin{figure}[H]\centering
+\resizebox{\linewidth}{!}{\begin{tikzpicture}[x=1.5cm]
+\participantes{-10.2}
+\msj{0}{3}{-1}{motivo y Confirmar revocación}
+\msj{3}{6}{-1.8}{POST /certificates/\{id\}/revoke}
+\msj{6}{12}{-2.6}{leer CA; bloquear el certificado}
+\resp{12}{6}{-3.2}{fila del certificado}
+\msj{6}{12}{-4}{registrar fecha y motivo; bloquear fila de la CA}
+\resp{12}{6}{-4.6}{revocados y número de la última CRL}
+\msj{6}{9}{-5.4}{cargar clave de la CA}
+\resp{9}{6}{-6}{clave descifrada en memoria}
+\propio{6}{-6.5}{build\_crl: CRL n+1 firmada}
+\msj{6}{12}{-7.9}{insertar la CRL nueva (commit)}
+\resp{6}{3}{-8.7}{200 + certificado revocado}
+\resp{3}{0}{-9.5}{estado Revocado y CRL visible}
+\end{tikzpicture}}
+\caption{Secuencia de revocación y publicación de la CRL en una sola transacción.}\end{figure}
+Si el certificado ya estaba revocado la API responde HTTP 409 sin emitir otra CRL. Si la raíz no está vigente, la CRL no se genera y la transacción no se confirma.
 
 \clearpage\section{Modelo de base de datos}
 \subsection{Diagrama entidad-relación físico}
@@ -312,6 +337,7 @@ El sistema demuestra que firma, integridad y confianza son conceptos distintos: 
 \begin{enumerate}
 \item Enunciado del Proyecto 8 y ejemplos de Manual de Usuario y MTD proporcionados por el docente. Se utilizaron como referencia de estructura, no como evidencia del funcionamiento de CertAuthority.
 \item Código y documentación de CertAuthority: \url{https://github.com/patrickram99/test}.
+\item Modelo C4 para visualizar arquitectura de software, de Simon Brown: \url{https://c4model.com/}.
 \item RFC 5280: perfiles de certificados y CRL X.509. \url{https://www.rfc-editor.org/rfc/rfc5280}.
 \item RFC 2986: solicitudes de certificación PKCS\#10. \url{https://www.rfc-editor.org/rfc/rfc2986}.
 \item Documentación de cryptography: \url{https://cryptography.io/}.

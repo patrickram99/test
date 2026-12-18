@@ -1,0 +1,286 @@
+% Casos de uso, arquitectura C4, despliegue y diseño de clases de la Memoria Técnica.
+\section{Casos de uso}
+El sistema no define cuentas ni roles: quien alcanza la interfaz actúa como operador del laboratorio. El titular de un certificado interviene fuera del sistema, al entregar su CSR y recibir sus archivos. Los terceros solo consumen el material público que la CA publica.
+\begin{figure}[H]\centering
+\resizebox{0.97\linewidth}{!}{\begin{tikzpicture}
+\draw[draw=azul,thick,rounded corners] (1.6,1.0) rectangle (13.4,-13.4);
+\node[font=\small\bfseries,text=azul] at (7.5,0.65) {CertAuthority};
+\foreach \i/\t in {0/{Crear la CA raíz (RF01)},1/{Registrar o generar un CSR (RF02)},2/{Aprobar solicitud y emitir certificado (RF03, RF04)},3/{Rechazar solicitud con motivo (RF02)},4/{Listar y consultar certificados (RF05)},5/{Exportar certificados, raíz y clave pública (RF11)},6/{Revocar certificado (RF06)},7/{Validar certificado (RF07)},8/{Firmar documento (RF08)},9/{Verificar firma de documento (RF09)},10/{Consultar alertas de vencimiento (RF12)}} {
+  \node[cu] (u\i) at (4.6,-1.2*\i) {\t};
+  \draw[thick,draw=azul] (-0.35,-6) -- (u\i.west);
+}
+\node[cu] (pub) at (10.6,-7.2) {Publicar una CRL nueva y firmada (RF06)};
+\node[cu] (chk) at (10.6,-9.3) {Comprobar firma, vigencia, cadena y revocación (RF07)};
+\node[cu] (alt) at (10.6,-11.4) {Detectar documento alterado (RF10)};
+\node[cu] (dl) at (10.6,-1.8) {Descargar raíz, clave pública y CRL publicadas (RF06, RF11)};
+\draw[inc] (u6) -- node[et,above]{«include»} (pub);
+\draw[inc] (u7) -- node[et,above,sloped]{«include»} (chk);
+\draw[inc] (u8) -- node[et,below,sloped]{«include»} (chk);
+\draw[inc] (u9.east) -- node[et,below,sloped,pos=0.6]{«include»} (chk.south west);
+\draw[inc] (u9.south east) -- node[et,below,sloped]{«include»} (alt.west);
+\actor{-1}{-6}{Operador del\\laboratorio}
+\actor{15.6}{-1.8}{Tercero que\\confía en la CA}
+\draw[thick,draw=azul] (14.95,-1.8) -- (dl.east);
+\end{tikzpicture}}
+\caption{Diagrama de casos de uso y requisito funcional que cubre cada uno.}\end{figure}
+El operador también descarga la raíz y la CRL desde la pantalla Autoridad (CA); el diagrama lo agrupa en el caso de exportación. Los casos incluidos no se invocan por separado: revocar siempre publica una CRL, y tanto firmar como verificar ejecutan la misma comprobación de confianza que la pantalla Validar certificado.
+
+\clearpage\section{Arquitectura según el modelo C4}
+La arquitectura se documenta con el modelo C4, que describe un sistema en cuatro niveles de detalle creciente: \textbf{contexto} (el sistema y quienes lo usan), \textbf{contenedores} (unidades que se ejecutan o almacenan datos), \textbf{componentes} (bloques dentro de un contenedor) y \textbf{código} (clases). Los tres primeros niveles se presentan en esta sección junto con el diagrama de despliegue; el cuarto corresponde a los diagramas de clases de la sección siguiente.
+
+En todos los diagramas C4 cada elemento indica su nombre, su tipo y tecnología entre corchetes y su responsabilidad. El color distingue personas (azul oscuro), el sistema (azul), contenedores (azul medio), componentes (celeste) y elementos externos (gris). Las flechas indican quién inicia la relación y los rectángulos de trazo discontinuo delimitan el sistema o el contenedor que se descompone.
+
+\subsection{Vista general}
+\begin{figure}[H]\centering
+\begin{tikzpicture}[node distance=0.7cm]
+\node[box] (browser) {Navegador\\React / TypeScript};
+\node[box,below=of browser] (web) {Nginx\\archivos estáticos + /api};
+\node[box,below=of web] (api) {FastAPI / Uvicorn\\routers + esquemas};
+\node[box,below left=0.8cm and 0.3cm of api] (pki) {Servicios PKI\\cryptography};
+\node[box,below right=0.8cm and 0.3cm of api] (db) {SQLAlchemy / Alembic\\PostgreSQL 16};
+\node[box,below=of pki] (keys) {Volumen keys\\PKCS\#8 cifrado};
+\draw[arr] (browser)--(web);\draw[arr] (web)--node[right,font=\small]{HTTP / JSON}(api);
+\draw[arr] (api)--(pki);\draw[arr] (api)--(db);\draw[arr] (pki)--(keys);
+\end{tikzpicture}
+\caption{Vista general de capas del despliegue Docker.}\end{figure}
+\texttt{web} sirve React y reenvía las rutas \texttt{/api/}. La API valida las entradas y ejecuta la lógica. PostgreSQL guarda metadatos, certificados públicos, CRL y firmas. Solo el contenedor API monta el volumen de claves. En modo local Vite sustituye a Nginx y SQLite a PostgreSQL. Los diagramas siguientes detallan esta vista nivel por nivel.
+
+\clearpage\subsection{Nivel 1: contexto del sistema}
+\begin{figure}[H]\centering
+\resizebox{0.86\linewidth}{!}{\begin{tikzpicture}
+\node[c4per] (op) at (0,0) {\cq{Operador del laboratorio}{Persona}{Administra la CA: crea la raíz, decide solicitudes, emite, revoca, firma y verifica.}};
+\node[c4per] (tit) at (9,0) {\cq{Titular o solicitante}{Persona}{Entrega un CSR propio o pide uno generado; recibe su certificado, el .p12 y las firmas.}};
+\node[c4sis,text width=5.6cm] (sys) at (4.5,-4.8) {\cq{CertAuthority}{Sistema de software}{Autoridad certificadora de laboratorio: emite, revoca y valida certificados X.509; firma y verifica documentos.}};
+\node[c4ext,text width=5.6cm] (ext) at (4.5,-9.4) {\cq{Terceros que confían en la CA}{Sistemas externos: OpenSSL, navegadores, servidores}{Importan la raíz, usan los certificados emitidos y consultan la lista de revocación.}};
+\persona{op}\persona{tit}
+\draw[c4rel] (op) -- node[et]{Opera las seis pantallas\\{[navegador, HTTP]}} (sys);
+\draw[c4rel] (tit) -- node[et]{Solicita certificados y\\recibe archivos\\{[mediante el operador]}} (sys);
+\draw[c4rel] (ext) -- node[et]{Descargan el certificado raíz,\\la clave pública y la CRL\\{[HTTP; PEM o DER]}} (sys);
+\end{tikzpicture}}
+\caption{C4 nivel 1: diagrama de contexto.}\end{figure}
+CertAuthority no depende de servicios externos: no envía correos, no consulta otras autoridades y no usa OCSP ni sellado de tiempo. La única salida hacia terceros es el material público que ellos descargan; el punto de distribución de la CRL queda grabado en cada certificado a partir de \texttt{PUBLIC\_BASE\_URL}.
+
+\subsection{Nivel 2: contenedores}
+\begin{figure}[H]\centering
+\resizebox{\linewidth}{!}{\begin{tikzpicture}
+\node[c4per] (op) at (11,0) {\cq{Operador del laboratorio}{Persona}{Usa la aplicación desde su navegador.}};
+\node[c4ext] (ext) at (0,0) {\cq{Terceros que confían en la CA}{Sistemas externos}{OpenSSL, navegadores y servidores.}};
+\node[c4con] (web) at (0,-4.6) {\cq{Servidor web}{Contenedor: Nginx 1.27}{Sirve la aplicación compilada y reenvía las rutas /api/ a la API.}};
+\node[c4con] (spa) at (11,-4.6) {\cq{Aplicación web}{Contenedor: React 19, TypeScript}{Página única con las seis pantallas; se ejecuta en el navegador.}};
+\node[c4con] (api) at (0,-9.2) {\cq{API}{Contenedor: Python 3.12, FastAPI, Uvicorn}{Valida peticiones y ejecuta la lógica de PKI, CRL, firma y verificación.}};
+\node[c4con] (db) at (-1.5,-14) {\cq{Base de datos}{Contenedor: PostgreSQL 16}{Solicitudes, certificados, CRL y firmas; no guarda claves privadas.}};
+\node[c4con] (keys) at (8,-14) {\cq{Almacén de claves}{Contenedor: archivos en el volumen keys}{Claves privadas en PEM PKCS\#8 cifrado, con permisos 0700/0600.}};
+\persona{op}
+\begin{scope}[on background layer]
+\node[c4lim,fit=(web)(spa)(api)(db)(keys),inner sep=14pt] (lim) {};
+\end{scope}
+\node[c4limt,anchor=south east] at (lim.south east) {CertAuthority [Sistema de software]};
+\draw[c4rel] (op) -- node[et]{Opera las pantallas} (spa);
+\draw[c4rel] (ext) -- node[et]{Descargan raíz, clave\\pública y CRL {[HTTP]}} (web);
+\draw[c4rel] ([yshift=5mm]web.east) -- node[et,above]{Entrega la aplicación al navegador {[HTTP]}} ([yshift=5mm]spa.west);
+\draw[c4rel] ([yshift=-5mm]spa.west) -- node[et,below]{Llama a /api {[JSON y multipart sobre HTTP]}} ([yshift=-5mm]web.east);
+\draw[c4rel] (web) -- node[et]{Reenvía /api/\\{[proxy inverso, HTTP]}} (api);
+\draw[c4rel] ([xshift=-8mm]api.south) -- node[et]{Lee y escribe\\{[SQLAlchemy, psycopg 3]}} (db);
+\draw[c4rel] (api.south east) -- node[et]{Guarda y carga claves\\{[archivos cifrados]}} (keys.north west);
+\end{tikzpicture}}
+\caption{C4 nivel 2: diagrama de contenedores.}\end{figure}
+El navegador nunca habla directamente con la base ni con el almacén: toda operación pasa por la API. La base de datos contiene únicamente material público y metadatos; las claves privadas existen solo en el volumen que monta el contenedor de la API. En la ejecución local sin Docker, Vite sustituye a Nginx y SQLite a PostgreSQL, sin cambiar los demás contenedores.
+
+\clearpage\subsection{Nivel 3: componentes de la API}
+\begin{figure}[H]\centering
+\resizebox{\linewidth}{!}{\begin{tikzpicture}
+\node[c4con] (web) at (6,4.9) {\cq{Servidor web}{Contenedor: Nginx}{Reenvía las peticiones del navegador.}};
+\node[c4com] (rca) at (0,0) {\cq{Router de la CA}{Componente: routers/ca.py}{Estado, creación y exportación de la raíz.}};
+\node[c4com] (rcsr) at (4,0) {\cq{Router de solicitudes}{Componente: routers/csr.py}{Recibe, genera, aprueba y rechaza CSR.}};
+\node[c4com] (rcert) at (8,0) {\cq{Router de certificados}{Componente: routers/certificates.py}{Listado, revocación, exportación, CRL, validación y alertas.}};
+\node[c4com] (rdoc) at (12,0) {\cq{Router de documentos}{Componente: routers/documents.py}{Firma, verificación e historial de firmas.}};
+\begin{scope}[on background layer]
+\node[c4grp,fit=(rca)(rcsr)(rcert)(rdoc),inner sep=8pt] (grp) {};
+\end{scope}
+\node[c4limt,anchor=south west] at (grp.north west) {Capa HTTP: routers (main.py los registra)};
+\node[c4com] (sch) at (0.6,-4.9) {\cq{Esquemas}{Componente: schemas.py, Pydantic}{Contratos de entrada y salida con sus límites.}};
+\node[c4com] (com) at (4.4,-4.9) {\cq{Utilidades HTTP}{Componente: routers/common.py}{Cargas con límite de tamaño y descargas con nombre seguro.}};
+\node[c4com] (aut) at (10.2,-4.9) {\cq{Servicio de autoridad}{Componente: services/authority.py}{Estado de certificados, CRL vigente y validación de confianza.}};
+\node[c4com] (mod) at (-0.2,-9.8) {\cq{Modelo y sesiones}{Componente: models.py, database.py}{Clases ORM, fechas UTC, sesiones y transacciones.}};
+\node[c4com] (cfg) at (3.6,-9.8) {\cq{Configuración}{Componente: config.py}{Ajustes leídos del entorno, usados por los demás.}};
+\node[c4com] (pki) at (7.4,-9.8) {\cq{Motor PKI}{Componente: services/pki.py, cryptography}{X.509, CSR, CRL y firmas; sin HTTP ni base de datos.}};
+\node[c4com] (ks) at (12.2,-9.8) {\cq{Custodia de claves}{Componente: services/keystore.py}{Cifra, guarda y carga claves; aplica permisos.}};
+\node[c4con] (db) at (-0.2,-15) {\cq{Base de datos}{Contenedor: PostgreSQL 16}{Metadatos y material público.}};
+\node[c4con] (keys) at (12.2,-15) {\cq{Almacén de claves}{Contenedor: volumen keys}{PEM PKCS\#8 cifrado.}};
+\begin{scope}[on background layer]
+\node[c4lim,fit={(grp)(sch)(mod)(ks)(-2.4,-12.1)(0,1.9)},inner sep=14pt] (lim) {};
+\end{scope}
+\node[c4limt,anchor=north east] at (lim.north east) {API [Contenedor: FastAPI]};
+\draw[c4rel] (web) -- node[et,pos=0.3]{Peticiones /api {[JSON, multipart]}} (web|-grp.north);
+\draw[c4rel] (0.6,0|-grp.south) -- node[et]{Validan y\\serializan} (sch);
+\draw[c4rel] (4.4,0|-grp.south) -- node[et]{Leen cargas,\\devuelven archivos} (com);
+\draw[c4rel] (10.2,0|-grp.south) -- node[et]{Reglas de CA,\\CRL y validación} (aut);
+\draw[c4rel] (-1.75,0|-grp.south) -- node[et,pos=0.14]{Consultas y\\transacciones} (-1.75,0|-mod.north);
+\draw[c4rel] (7.2,0|-grp.south) -- node[et,pos=0.14]{Operaciones\\X.509 y firma} (7.2,0|-pki.north);
+\draw[c4rel] (13.45,0|-grp.south) -- node[et,pos=0.14]{Guardan y\\cargan claves} (13.45,0|-ks.north);
+\draw[c4rel] ([xshift=-8mm]aut.south) -- node[et,pos=0.45]{Construye y\\verifica} ([xshift=-4mm]pki.north east);
+\draw[c4rel] ([xshift=10mm]aut.south) -- node[et,pos=0.5]{Clave\\de la CA} ([xshift=-7mm]ks.north);
+\draw[c4rel] (aut.south) -- (10.2,-12.1) -- node[et,pos=0.45]{Consulta y bloquea filas} (0.9,-12.1) -- (0.9,0|-mod.south);
+\draw[c4rel] ([xshift=-5mm]mod.south) -- node[et]{SQL\\{[psycopg 3]}} ([xshift=-5mm]db.north);
+\draw[c4rel] (ks) -- node[et]{Archivos\\{[0600]}} (keys);
+\end{tikzpicture}}
+\caption{C4 nivel 3: componentes del contenedor API.}\end{figure}
+Los routers no contienen criptografía: delegan en el motor PKI, que es puro y se prueba sin servidor ni base. El servicio de autoridad es el único que combina estado persistente con criptografía, por ejemplo al numerar y firmar una CRL bajo bloqueo. La custodia de claves es el único componente que toca el almacén, y ninguna ruta expone la clave de la raíz.
+
+\clearpage\subsection{Nivel 3: componentes de la aplicación web}
+\begin{figure}[H]\centering
+\resizebox{\linewidth}{!}{\begin{tikzpicture}
+\node[c4com] (main) at (0,0) {\cq{Arranque}{Componente: main.tsx}{Monta React con el cliente de consultas y el enrutador.}};
+\node[c4com] (app) at (8.75,0) {\cq{Marco y rutas}{Componente: App.tsx, React Router}{Menú persistente, rutas y contador de solicitudes pendientes.}};
+\foreach \x/\id/\n/\f/\d in {0/pd/Panel/Dashboard.tsx/{Resumen y alertas.},3.5/pa/{Autoridad (CA)}/Authority.tsx/{Raíz y CRL.},7/pr/{Solicitudes}/Requests.tsx/{CSR y emisión.},10.5/pc/Certificados/Certificates.tsx/{Detalle, exportar y revocar.},14/pv/Validar/Validate.tsx/{Comprobaciones.},17.5/pf/{Firmar y verificar}/Documents.tsx/{Firmas y veredicto.}} {
+  \node[c4com,text width=2.75cm] (\id) at (\x,-4.6) {\cq{\n}{\f}{\d}};
+}
+\begin{scope}[on background layer]
+\node[c4grp,fit=(pd)(pf),inner sep=8pt] (grp) {};
+\end{scope}
+\node[c4limt,anchor=south west] at (grp.north west) {Pantallas (carpeta pages/)};
+\node[c4com] (ui) at (3.5,-9.2) {\cq{Biblioteca de interfaz}{Componente: ui.tsx, Tailwind CSS}{Botones, campos, tarjetas, insignias de estado, listas de comprobación y veredictos.}};
+\node[c4com] (cli) at (14,-9.2) {\cq{Cliente de la API}{Componente: api.ts, fetch}{Tipos de datos, llamadas, enlaces de descarga y traducción de errores.}};
+\node[c4con] (api) at (14,-13.8) {\cq{API}{Contenedor: FastAPI, a través de Nginx}{Atiende las rutas /api.}};
+\begin{scope}[on background layer]
+\node[c4lim,fit={(main)(grp)(ui)(cli)(20.6,0)},inner sep=16pt] (lim) {};
+\end{scope}
+\node[c4limt,anchor=south west] at (lim.south west) {Aplicación web [Contenedor: React 19, TypeScript]};
+\draw[c4rel] (main) -- node[et]{Monta} (app);
+\draw[c4rel] (app) -- node[et]{Muestra la pantalla\\de la ruta activa} (app|-grp.north);
+\draw[c4rel] (ui|-grp.south) -- node[et]{Componen la vista} (ui);
+\draw[c4rel] (cli|-grp.south) -- node[et]{Consultan y mutan\\{[TanStack Query]}} (cli);
+\draw[c4rel] (app.east) -- (20.3,0) -- node[et,pos=0.5]{Lee /stats\\(pendientes)} (20.3,-9.2) -- (cli.east);
+\draw[c4rel] (cli) -- node[et]{/api {[JSON, multipart]}} (api);
+\end{tikzpicture}}
+\caption{C4 nivel 3: componentes del contenedor Aplicación web.}\end{figure}
+Ninguna pantalla llama a \texttt{fetch} directamente: todas usan el cliente de la API, que concentra los tipos y convierte los errores del servidor en mensajes legibles. Tras cada operación que modifica datos, TanStack Query invalida las consultas afectadas y las pantallas se actualizan sin recargar.
+
+\subsection{Diagrama de despliegue}
+\begin{figure}[H]\centering
+\resizebox{\linewidth}{!}{\begin{tikzpicture}
+\node[c4con] (nav) at (-1.5,-0.5) {\cq{Navegador}{Aplicación web en ejecución}{Operador en el mismo equipo.}};
+\node[c4con] (web) at (6.5,1.6) {\cq{web}{Contenedor Docker: nginx:1.27-alpine}{Puerto 127.0.0.1:8080 $\rightarrow$ 80.}};
+\node[c4con] (api) at (6.5,-2.6) {\cq{api}{Contenedor Docker: python:3.12-slim}{Usuario sin privilegios (UID 10001). Puerto 127.0.0.1:8000 $\rightarrow$ 8000.}};
+\node[c4con] (db) at (13.5,-2.6) {\cq{db}{Contenedor Docker: postgres:16-alpine}{Sin puerto publicado en el anfitrión.}};
+\node[c4vol] (vk) at (6.5,-6.6) {\cq{keys}{Volumen Docker}{Montado en /data/keys, solo en api.}};
+\node[c4vol] (vp) at (13.5,-6.6) {\cq{pgdata}{Volumen Docker}{/var/lib/postgresql/data.}};
+\begin{scope}[on background layer]
+\node[c4lim,fit=(web)(api)(db)(vk)(vp),inner sep=16pt] (red) {};
+\node[c4lim,fit=(nav)(red),inner sep=14pt] (host) {};
+\end{scope}
+\node[c4limt,anchor=south east] at (red.south east) {Docker Compose [red interna del proyecto]};
+\node[c4limt,anchor=north west] at (host.north west) {Equipo anfitrión [Docker Engine]};
+\draw[c4rel] (nav) -- node[et,sloped,above,pos=0.45]{localhost:8080} (web.west);
+\draw[c4rel] (nav) -- node[et,sloped,below,pos=0.45]{localhost:8000/docs} (api.west);
+\draw[c4rel] (web) -- node[et]{http://api:8000} (api);
+\draw[c4rel] (api) -- node[et,above]{db:5432} (db);
+\draw[c4rel] (api) -- node[et]{lectura y escritura} (vk);
+\draw[c4rel] (db) -- node[et]{datos} (vp);
+\end{tikzpicture}}
+\caption{Diagrama de despliegue con Docker Compose.}\end{figure}
+El servicio \texttt{api} espera a que \texttt{db} esté saludable, aplica las migraciones de Alembic y después inicia Uvicorn. Los dos puertos publicados se vinculan a 127.0.0.1, de modo que el laboratorio no queda expuesto en la red. Los volúmenes sobreviven a la recreación de los contenedores; un respaldo útil debe incluir ambos y la passphrase.
+
+\clearpage\section{Diseño de módulos y clases}
+Esta sección corresponde al nivel 4 del modelo C4: el código que realiza los componentes anteriores.
+\subsection{Separación de responsabilidades}
+\texttt{pki.py} contiene operaciones criptográficas sin HTTP ni base de datos. \texttt{authority.py} coordina estado, CRL y validación mediante sesiones SQLAlchemy. \texttt{keystore.py} administra la custodia de claves. Los routers convierten errores de negocio en respuestas HTTP y serializan resultados mediante los esquemas de \texttt{schemas.py}. Los servicios son módulos de funciones, no clases; su interfaz pública es la siguiente.
+\begin{longtable}{p{3.7cm}>{\raggedright\arraybackslash}p{11cm}}\toprule
+Módulo & Funciones públicas\\\midrule\endhead
+services/pki.py & \texttt{generate\_private\_key}, \texttt{key\_algorithm\_name}, \texttt{build\_name}, \texttt{build\_san}, \texttt{common\_name\_of}, \texttt{san\_strings}, \texttt{serial\_hex}, \texttt{build\_root\_certificate}, \texttt{build\_csr}, \texttt{load\_csr}, \texttt{issue\_certificate}, \texttt{build\_crl}, \texttt{load\_certificate}, \texttt{cert\_pem}, \texttt{fingerprint}, \texttt{sign\_digest}, \texttt{verify\_digest}; excepción \texttt{PKIError}.\\
+services/authority.py & \texttt{get\_ca\_row}, \texttt{require\_ca}, \texttt{load\_ca\_key}, \texttt{crl\_url}, \texttt{status\_of}, \texttt{days\_remaining}, \texttt{latest\_crl}, \texttt{regenerate\_crl}, \texttt{current\_crl}, \texttt{validate\_certificate}.\\
+services/keystore.py & \texttt{new\_key\_id}, \texttt{save\_private\_key}, \texttt{load\_private\_key}, \texttt{has\_private\_key}.\\
+routers/common.py & \texttt{read\_upload}, \texttt{download}, \texttt{certificate\_out}.\\
+database.py & \texttt{get\_engine}, \texttt{get\_db}; clase \texttt{Base}.\\
+config.py & \texttt{get\_settings}; clase \texttt{Settings}.\\\bottomrule
+\end{longtable}
+
+\subsection{Diagrama de clases del dominio}
+\begin{figure}[H]\centering
+\resizebox{\linewidth}{!}{\begin{tikzpicture}
+\node[clase,text width=3.6cm] (base) at (5.6,0) {\cn{«DeclarativeBase»}{Base}\nodepart{second}\at{metadata}};
+\node[clase,anchor=north] (ca) at (0,-2.6) {\cn{}{CertificateAuthority}\nodepart{second}
+\at{id: int «PK, siempre 1»}\\\at{subject: str}\\\at{serial: str}\\\at{not_before: datetime}\\\at{not_after: datetime}\\\at{pem: str}\\\at{created_at: datetime}};
+\node[clase,anchor=north] (csr) at (5.6,-2.6) {\cn{}{CSRRequest}\nodepart{second}
+\at{id: int «PK»}\\\at{pem: str}\\\at{subject: str}\\\at{common_name: str}\\\at{san: list}\\\at{key_algorithm: str}\\\at{cert_type: str}\\\at{status: str = \textquotedbl pending\textquotedbl}\\\at{key_id: str | None}\\\at{reject_reason: str | None}\\\at{created_at: datetime}\\\at{decided_at: datetime | None}};
+\node[clase,anchor=north] (cert) at (13.4,-2.6) {\cn{}{Certificate}\nodepart{second}
+\at{id: int «PK»}\\\at{serial: str «único»}\\\at{subject: str}\\\at{issuer: str}\\\at{common_name: str}\\\at{cert_type: str}\\\at{san: list}\\\at{key_algorithm: str}\\\at{fingerprint_sha256: str}\\\at{not_before: datetime}\\\at{not_after: datetime}\\\at{pem: str}\\\at{key_id: str | None}\\\at{revoked_at: datetime | None}\\\at{revocation_reason: str | None}\\\at{csr_id: int | None «FK, único»}\\\at{created_at: datetime}};
+\node[clase,below=1.3cm of ca] (crl) {\cn{}{RevocationList}\nodepart{second}
+\at{id: int «PK»}\\\at{crl_number: int «único»}\\\at{pem: str}\\\at{this_update: datetime}\\\at{next_update: datetime}\\\at{revoked_count: int}};
+\node[clase3,below=1.3cm of csr] (utc) {\cn{«TypeDecorator»}{UTCDateTime}\nodepart{second}\at{impl = DateTime(timezone=True)}\\\at{cache_ok = True}\nodepart{third}\at{process_bind_param(value, dialect)}\\\at{process_result_value(value, dialect)}};
+\node[clase,below=1.3cm of cert] (sig) {\cn{}{DocumentSignature}\nodepart{second}
+\at{id: int «PK»}\\\at{filename: str}\\\at{sha256: str}\\\at{algorithm: str}\\\at{signature_b64: str}\\\at{certificate_id: int «FK»}\\\at{signed_at: datetime}};
+% herencia
+\coordinate (bus) at (0,-1.5);
+\draw[her] (csr.north) -- (csr.north|-bus) -- (base.south|-bus) -- (base.south);
+\draw[thick,draw=azul] (ca.north) -- (ca.north|-bus) -- (cert.north|-bus) -- (cert.north);
+\draw[thick,draw=azul] (crl.west) -- ++(-0.6,0) |- (ca.north|-bus);
+\draw[thick,draw=azul] (sig.east) -- ++(0.6,0) |- (cert.north|-bus);
+% asociaciones
+\draw[thick,draw=azul] ([yshift=-14mm]csr.north east) -- node[et,below,pos=0.14]{0..1} node[et,below,pos=0.86]{0..1} node[et,above,pos=0.14]{csr} node[et,above,pos=0.7]{certificate} ([yshift=-14mm]cert.north west);
+\draw[aso] (sig.north) -- node[et,right,pos=0.2]{0..*} node[et,right,pos=0.8]{1} node[et,left,pos=0.5]{certificate} (cert.south);
+\draw[dep] (csr.south) -- node[et,right]{«usa»} (utc.north);
+\end{tikzpicture}}
+\caption{Diagrama de clases UML del dominio (\texttt{models.py}), con todos los atributos.}\end{figure}
+Las cinco clases persistentes heredan de \texttt{Base}. Solo existen dos asociaciones navegables: \texttt{CSRRequest.certificate} con \texttt{Certificate.csr}, de cero o uno en ambos extremos, y \texttt{DocumentSignature.certificate}, obligatoria. La raíz y la CRL no se asocian con otras clases: su vínculo con los certificados es criptográfico y se comprueba al validar. \texttt{UTCDateTime} es el tipo de todas las columnas de fecha: rechaza fechas sin zona al escribir y restituye UTC al leer cuando SQLite la omite. Las clases modelan registros, no usuarios autenticados, y no tienen métodos propios: el comportamiento reside en los servicios. El estado de un certificado no es un atributo; \texttt{status\_of} lo calcula.
+
+\clearpage\subsection{Diagrama de clases de los esquemas de la API}
+\begin{figure}[H]\centering
+\resizebox{\linewidth}{!}{\begin{tikzpicture}
+\node[clase,anchor=north] (sub) at (0,0) {\cn{}{SubjectIn}\nodepart{second}
+\at{common_name: str}\\\at{organization: str | None}\\\at{organizational_unit: str | None}\\\at{country: str | None}\\\at{state: str | None}\\\at{locality: str | None}};
+\node[clase,below=1.3cm of sub] (cai) {\cn{}{CAInitIn}\nodepart{second}\at{validity_years: int = 10}};
+\node[clase,below=0.6cm of cai] (gen) {\cn{}{CSRGenerateIn}\nodepart{second}
+\at{cert_type: CertType}\\\at{key_algorithm: KeyAlgorithm}\\\at{san_dns: list[str]}\\\at{san_ips: list[str]}\\\at{san_emails: list[str]}};
+\node[clase,anchor=north] (csi) at (5.3,0) {\cn{}{CSRSubmitIn}\nodepart{second}\at{pem: str}\\\at{cert_type: CertType}};
+\node[clase,below=0.6cm of csi] (apr) {\cn{}{CSRApproveIn}\nodepart{second}\at{validity_days: int = 365}\\\at{cert_type: CertType | None}};
+\node[clase,below=0.6cm of apr] (rej) {\cn{}{CSRRejectIn}\nodepart{second}\at{reason: str = \textquotedbl\textquotedbl}};
+\node[clase,below=0.6cm of rej] (rev) {\cn{}{RevokeIn}\nodepart{second}\at{reason: RevocationReason}};
+\node[clase,below=0.6cm of rev] (p12) {\cn{}{Pkcs12In}\nodepart{second}\at{password: str}};
+\node[clase,anchor=north] (cas) at (10.6,0) {\cn{}{CAStatus}\nodepart{second}\at{initialized: bool}\\\at{ca: CAOut | None}};
+\node[clase,below=1.3cm of cas] (cao) {\cn{}{CAOut}\nodepart{second}
+\at{subject: str}\\\at{serial: str}\\\at{not_before: datetime}\\\at{not_after: datetime}\\\at{days_remaining: int}\\\at{fingerprint_sha256: str}\\\at{key_algorithm: str}\\\at{created_at: datetime}};
+\node[clase,below=0.6cm of cao] (crl) {\cn{}{CRLOut}\nodepart{second}\at{crl_number: int}\\\at{this_update: datetime}\\\at{next_update: datetime}\\\at{revoked_count: int}};
+\node[clase,below=0.6cm of crl] (sig) {\cn{}{SignatureOut}\nodepart{second}
+\at{id: int}\\\at{filename: str}\\\at{sha256: str}\\\at{algorithm: str}\\\at{certificate_id: int}\\\at{signer: str}\\\at{signed_at: datetime}};
+\node[clase,anchor=north] (cso) at (15.9,0) {\cn{}{CSROut}\nodepart{second}
+\at{id: int}\\\at{subject: str}\\\at{common_name: str}\\\at{san: list[str]}\\\at{key_algorithm: str}\\\at{cert_type: CertType}\\\at{status: pending|approved|rejected}\\\at{has_private_key: bool}\\\at{reject_reason: str | None}\\\at{created_at: datetime}\\\at{decided_at: datetime | None}\\\at{certificate_id: int | None}\\\at{pem: str}};
+\node[clase,below=0.6cm of cso] (cto) {\cn{}{CertificateOut}\nodepart{second}
+\at{id: int}\\\at{serial: str}\\\at{subject: str}\\\at{issuer: str}\\\at{common_name: str}\\\at{cert_type: CertType}\\\at{san: list[str]}\\\at{key_algorithm: str}\\\at{fingerprint_sha256: str}\\\at{not_before: datetime}\\\at{not_after: datetime}\\\at{status: valid|expiring|expired|revoked}\\\at{days_remaining: int}\\\at{has_private_key: bool}\\\at{revoked_at: datetime | None}\\\at{revocation_reason: str | None}\\\at{created_at: datetime}\\\at{pem: str}};
+\draw[her] (cai.north) -- (sub.south);
+\draw[her] (gen.west) -- ++(-0.6,0) |- ([yshift=-6mm]sub.south) -- (sub.south);
+\draw[thick,draw=azul,{Diamond[length=3.2mm,width=2mm]}-{Straight Barb[length=2mm]}] (cas.south) -- node[et,right,pos=0.75]{0..1} node[et,left]{ca} (cao.north);
+\node[nota,anchor=north west] (n1) at (-2.4,-11.6) {Todas las clases heredan de \texttt{pydantic.BaseModel}. Las terminadas en \emph{In} validan el cuerpo de una petición; las terminadas en \emph{Out} definen la respuesta.};
+\node[nota,below=0.3cm of n1] (n2) {\texttt{CertType} = server | client\\\texttt{KeyAlgorithm} = rsa2048 | rsa4096 | ecp256\\\texttt{RevocationReason} = siete motivos de RFC 5280};
+\end{tikzpicture}}
+\caption{Diagrama de clases UML de los esquemas Pydantic (\texttt{schemas.py}).}\end{figure}
+Los esquemas de salida no exponen claves privadas ni rutas del almacén: solo el indicador \texttt{has\_private\_key}. Los campos \texttt{status}, \texttt{days\_remaining} y \texttt{signer} se calculan al serializar y no existen en la base. Completan el conjunto de clases del servidor \texttt{Settings}, que hereda de \texttt{BaseSettings} y lee la configuración del entorno, y \texttt{PKIError}, que hereda de \texttt{ValueError} y representa un error de negocio criptográfico.
+
+\subsection{Diagramas de estados}
+\begin{figure}[H]\centering
+\resizebox{\linewidth}{!}{\begin{tikzpicture}
+% solicitud
+\node[font=\small\bfseries,text=azul] at (1.6,1.5) {Solicitud (CSRRequest.status)};
+\fill[azul] (-3,0) circle (0.16);
+\node[est] (pen) at (1.6,0) {pending};
+\node[est] (apr) at (-0.6,-3) {approved};
+\node[est] (rej) at (3.8,-3) {rejected};
+\draw[arr] (-2.84,0) -- node[et,above=2pt]{recibir o generar} (pen);
+\draw[arr] (pen) -- node[et,left=3pt]{aprobar:\\emite certificado} (apr);
+\draw[arr] (pen) -- node[et,right=3pt]{rechazar:\\guarda motivo} (rej);
+% certificado
+\node[font=\small\bfseries,text=azul] at (14.2,1.5) {Certificado (calculado por status\_of)};
+\fill[azul] (7,0) circle (0.16);
+\node[est] (val) at (9.8,0) {valid};
+\node[est] (exp) at (14.8,0) {expiring};
+\node[est] (ven) at (19.8,0) {expired};
+\node[est] (rvk) at (14.8,-3) {revoked};
+\draw[arr] (7.16,0) -- node[et,above=2pt]{emitir} (val);
+\draw[arr] (val) -- node[et,above=2pt]{faltan $\leq$ N días} (exp);
+\draw[arr] (exp) -- node[et,above=2pt]{pasa not\_after} (ven);
+\draw[arr] (val) -- node[et,left=4pt]{revocar} (rvk);
+\draw[arr] (exp) -- node[et]{revocar} (rvk);
+\draw[arr] (ven) -- node[et,right=4pt]{revocar} (rvk);
+\end{tikzpicture}}
+\caption{Estados de una solicitud y de un certificado. N es el umbral de alerta (\texttt{ALERT\_DAYS}, 30 por defecto).}\end{figure}
+El estado de una solicitud se almacena y sus dos transiciones son definitivas: una solicitud resuelta no vuelve a pendiente, y un bloqueo de fila impide que dos aprobaciones simultáneas emitan dos certificados. El estado de un certificado se deriva de sus fechas y de \texttt{revoked\_at}; la revocación prevalece sobre los demás y no se puede deshacer. Un certificado emitido con una vigencia menor que el umbral nace directamente como \emph{expiring}.
